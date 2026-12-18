@@ -216,5 +216,9 @@ export function createMenus(root, device) {
     show(`<div class="screen narrow"><h2>${esc(text)}</h2><div class="menu-buttons row"><button class="btn primary" data-action="yes">Ja</button><button class="btn" data-action="no">Nein</button></div></div>`, on, 'dim');
   }
 
-  return { title, tracks, garage, settings, help, pause, results, confirm, hide, el };
+  function notice(text, on) {
+    show(`<div class="screen narrow"><h2>${esc(text)}</h2><div class="menu-buttons row"><button class="btn primary" data-action="ok">OK</button></div></div>`, on, 'dim');
+  }
+
+  return { title, tracks, garage, settings, help, pause, results, confirm, notice, hide, el };
 }

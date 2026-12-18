@@ -31,7 +31,7 @@ function effectiveQuality() {
 }
 let gfxQuality = effectiveQuality();
 let gfx = createRenderer(canvas, { ...device, quality: gfxQuality });
-const input = createInput(device, uiRoot, save.settings);
+const input = createInput(device, uiRoot, () => save.settings);
 const audio = createAudio();
 const hud = createHud(uiRoot, device);
 const menus = createMenus(uiRoot, device);
@@ -126,7 +126,7 @@ function pauseGame() {
     view: () => { toggleView(); pauseMenuRefresh(); },
     sound: () => { save.settings.sound = !save.settings.sound; audio.mute(!save.settings.sound); persist(); pauseMenuRefresh(); },
     restart: () => startRace(lastTrackId),
-    quit: () => goMenu(),
+    quit: () => { save.bikeDamage = Math.min(100, Math.round(race.player.bikeDamage)); persist(); goMenu(); },
   }, save);
 }
 function pauseMenuRefresh() { mode = 'race'; pauseGame(); }
@@ -136,6 +136,7 @@ function resumeGame() {
   mode = 'race';
   if (race.countdown <= 0 && !race.result) input.setEnabled(true);
   audio.resume();
+  if (race.sirenOn) audio.siren(true);
 }
 
 function toggleView() {
@@ -187,7 +188,7 @@ function showSettings() {
       if (k === 'touchLayout' && v === 'tilt') {
         const ok = await input.enableTilt(true);
         input.enableTilt(false);
-        if (!ok) { alert('Neigungssteuerung wurde nicht erlaubt.'); return; }
+        if (!ok) { menus.notice('Neigungssteuerung ist in diesem Browser nicht erlaubt.', { ok: () => showSettings() }); return; }
       }
       save.settings[k] = v;
       if (k === 'sound') audio.mute(!v);

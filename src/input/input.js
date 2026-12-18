@@ -23,7 +23,7 @@ export function combineInputs(sources, { autoGas = false } = {}) {
   return { throttle, brake, steer, punch };
 }
 
-export function createInput(device, root, settings) {
+export function createInput(device, root, getSettings) {
   const keys = new Set();
   const kb = { throttle: 0, brake: 0, steer: 0, punch: 0 };
   const touch = { throttle: 0, brake: 0, steer: 0, punch: 0 };
@@ -151,7 +151,7 @@ export function createInput(device, root, settings) {
     readGamepad();
     const sources = [kb, touch, pad];
     if (tilt.enabled) sources.push({ steer: tilt.steer });
-    const out = combineInputs(sources, { autoGas: device.touch && settings.autoGas && !keys.size });
+    const out = combineInputs(sources, { autoGas: device.touch && getSettings().autoGas && !keys.size });
     return enabled ? out : { throttle: 0, brake: 0, steer: 0, punch: 0 };
   }
 
