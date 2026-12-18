@@ -18,7 +18,7 @@ cpSync(join(root, 'public'), out, { recursive: true });
 let base = `https://cdn.jsdelivr.net/npm/three@${version}/`;
 if (local) {
   cpSync(join(root, 'node_modules/three/build'), join(out, 'vendor/three/build'), { recursive: true });
-  cpSync(join(root, 'node_modules/three/examples/jsm/utils'), join(out, 'vendor/three/examples/jsm/utils'), { recursive: true });
+  for (const dir of ['utils', 'postprocessing', 'shaders', 'geometries']) cpSync(join(root, 'node_modules/three/examples/jsm', dir), join(out, 'vendor/three/examples/jsm', dir), { recursive: true });
   base = './vendor/three/';
 }
 const importMap = `<script type="importmap">{"imports":{"three":"${base}build/three.module.js","three/examples/jsm/":"${base}examples/jsm/"}}</script>`;

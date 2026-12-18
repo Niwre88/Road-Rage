@@ -107,7 +107,7 @@ export function createRenderer(canvas, device) {
 
   function makeBike(r) {
     const helmet = r.isPlayer ? 0xffd23f : new THREE.Color(r.color).offsetHSL(0.08, 0, 0.12).getHex();
-    return createBikeModel({ color: r.bike.color, accent: r.bike.accent, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1 });
+    return createBikeModel({ color: r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1 });
   }
 
   const w = {}, smp = {};

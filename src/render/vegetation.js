@@ -217,7 +217,7 @@ export function treePrototype(kind, renderer, quality) {
     map: foliageTexture(renderer, tex), color: 0xb0b0b0, alphaTest: 0.4, alphaToCoverage: quality !== 'low', side: THREE.DoubleSide, vertexColors: true,
   }), k === 'grass' ? 0.12 : 0.025, 'leaf' + k);
   const bark = (k) => { const t = barkTexture(renderer, k); return new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughness: 0.95 }); };
-  const cardsScale = quality === 'low' ? 0.6 : 1;
+  const cardsScale = quality === 'low' ? 0.55 : quality === 'medium' ? 0.75 : 1;
   switch (kind) {
     case 'oak': {
       const trunk = [branch([0, -0.3, 0], [0.1, 4.2, 0], 0.38, 0.2, 9)];

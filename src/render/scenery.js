@@ -53,7 +53,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   const shadows = quality === 'high';
   const w = {}, tmp = {};
   const blocks = Math.ceil(track.length / BLOCK);
-  const castTrees = quality !== 'low';
+  const castTrees = quality === 'high';
 
   // ---------- trees / rocks ----------
   setRockTheme(theme);

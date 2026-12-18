@@ -27,7 +27,7 @@ async function run(name, ctxOpts, steps) {
     await page.click('[data-action=race]');
     await shot('2-tracks');
     await page.click('[data-action=pick][data-arg=gruenland]');
-    await page.waitForFunction(() => window.__game.race && window.__game.race.countdown <= 0, null, { timeout: 120000 });
+    await page.waitForFunction(() => window.__game && window.__game.race && window.__game.race.countdown <= 0, null, { timeout: 120000 });
     await page.keyboard.down('ArrowUp');
     for (let i = 0; i < 6; i++) { await page.keyboard.press(i % 2 ? 'KeyA' : 'KeyD'); await page.waitForTimeout(500); }
     await shot('3-race');
@@ -56,7 +56,7 @@ async function run(name, ctxOpts, steps) {
     await shot('1-title');
     await page.tap('[data-action=race]');
     await page.tap('[data-action=pick][data-arg=kueste]');
-    await page.waitForFunction(() => window.__game.race && window.__game.race.countdown <= 0, null, { timeout: 120000 });
+    await page.waitForFunction(() => window.__game && window.__game.race && window.__game.race.countdown <= 0, null, { timeout: 120000 });
     const visible = await page.isVisible('.touch-ui.active .tc-gas');
     console.log('touch controls visible:', visible);
     if (!visible) fails++;
@@ -66,7 +66,7 @@ async function run(name, ctxOpts, steps) {
   fails += await run('desktop-notouch', { viewport: { width: 1024, height: 640 } }, async (page) => {
     await page.click('[data-action=race]');
     await page.click('[data-action=pick][data-arg=canyon]');
-    await page.waitForFunction(() => window.__game.race && window.__game.race.countdown <= 0, null, { timeout: 120000 });
+    await page.waitForFunction(() => window.__game && window.__game.race && window.__game.race.countdown <= 0, null, { timeout: 120000 });
     const visible = await page.isVisible('.touch-ui.active');
     console.log('touch controls hidden on desktop:', !visible);
     if (visible) fails++;

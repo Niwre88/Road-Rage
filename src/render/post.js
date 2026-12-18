@@ -55,18 +55,24 @@ export function createPost(renderer, scene, camera, quality, grade = {}) {
   if (quality === 'low') return null;
   try {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    // HDR target when the GPU can render to float buffers (needed for bloom on bright highlights), else 8-bit
+    const ext = renderer.extensions;
+    const hdr = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 });
     const composer = new EffectComposer(renderer, rt);
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
-    const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), quality === 'high' ? 0.32 : 0.26, 0.5, 0.92);
-    if (quality !== 'high') {
-      // half-resolution bloom on phones
-      const setSize = bloom.setSize.bind(bloom);
-      bloom.setSize = (w, h) => setSize(Math.max(64, w / 2), Math.max(64, h / 2));
-      bloom.setSize(size.x, size.y);
+    let bloom = null;
+    if (hdr) {
+      bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), quality === 'high' ? 0.32 : 0.26, 0.5, 0.92);
+      if (quality !== 'high') {
+        // half-resolution bloom on phones
+        const setSize = bloom.setSize.bind(bloom);
+        bloom.setSize = (w, h) => setSize(Math.max(64, w / 2), Math.max(64, h / 2));
+        bloom.setSize(size.x, size.y);
+      }
+      composer.addPass(bloom);
     }
-    composer.addPass(bloom);
     composer.addPass(new OutputPass());
     const gradePass = new ShaderPass({ ...GradeShader, defines: { TAPS: quality === 'high' ? 6 : 3 } });
     composer.addPass(gradePass);
@@ -75,12 +81,13 @@ export function createPost(renderer, scene, camera, quality, grade = {}) {
       composer,
       setScene(s, c) { renderPass.scene = s; renderPass.camera = c; },
       setGrade(g) {
+        g = { contrast: 1.06, saturation: 1.08, vignette: 0.32, lift: [0.01, 0.012, 0.02], gain: [1.02, 1.0, 0.97], bloom: 0.32, ...g };
         if (g.contrast != null) u.contrast.value = g.contrast;
         if (g.saturation != null) u.saturation.value = g.saturation;
         if (g.vignette != null) u.vignette.value = g.vignette;
         if (g.lift) u.lift.value.set(...g.lift);
         if (g.gain) u.gain.value.set(...g.gain);
-        if (g.bloom != null) bloom.strength = g.bloom * (quality === 'high' ? 1 : 0.8);
+        if (g.bloom != null && bloom) bloom.strength = g.bloom * (quality === 'high' ? 1 : 0.8);
       },
       update(dt, speedFactor, flash) {
         u.time.value = (u.time.value + dt) % 100;

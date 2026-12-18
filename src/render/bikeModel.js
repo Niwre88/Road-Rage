@@ -256,8 +256,16 @@ function riderGeometries(jacket, helmet, isCop) {
     col(ellipsoid(0.13, 0.07, 0.1, 0, 1.37, -0.42), hc.clone().multiplyScalar(0.8).getHex()),     // chin bar
     col(rbox(0.12, 0.03, 0.08, 0.012, 0, 1.6, -0.26), isCop ? 0xffffff : 0x15161a),           // spoiler
   ]);
-  const upper = mergeGeometries([col(capsule([0, 0, 0], [0, -0.28, 0], 0.058), jacket), col(ellipsoid(0.05, 0.03, 0.05, 0, -0.29, 0.02), white)]);
-  const fore = mergeGeometries([col(capsule([0, 0, 0], [0, -0.28, 0], 0.05), jacket), col(capsule([0, -0.27, 0], [0, -0.34, -0.01], 0.044), 0x141414)]);
+  const upper = mergeGeometries([
+    col(ellipsoid(0.085, 0.08, 0.085, 0, 0.0, 0), white),                         // shoulder armour
+    col(tube([0, 0, 0], [0, -0.28, 0], 0.064, 0.054, 14), jacket),
+    col(ellipsoid(0.055, 0.035, 0.055, 0, -0.29, 0.015), white),                   // elbow puck
+  ]);
+  const fore = mergeGeometries([
+    col(tube([0, 0, 0], [0, -0.26, 0], 0.054, 0.043, 14), jacket),
+    col(tube([0, -0.2, 0], [0, -0.27, 0], 0.05, 0.05, 14), 0x141414),              // gauntlet
+    col(ellipsoid(0.048, 0.06, 0.045, 0, -0.32, -0.01), 0x141414),                 // glove
+  ]);
   return { body, head, upper, fore };
 }
 
