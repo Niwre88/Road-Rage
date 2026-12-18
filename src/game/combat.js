@@ -23,7 +23,7 @@ export function resolvePunch(attacker, side, riders, rng = Math.random) {
   const target = findTarget(attacker, side, riders);
   if (!target) return null;
   const [lo, hi] = DAMAGE[attacker.weapon || 'none'];
-  const damage = Math.round(lo + (hi - lo) * rng());
+  const damage = Math.round((lo + (hi - lo) * rng()) * (attacker.isPlayer ? 1.3 : 1));
   target.health = Math.max(0, target.health - damage);
   target.lastHitT = 0;
   target.hitFlash = 0.3;

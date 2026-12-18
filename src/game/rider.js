@@ -44,6 +44,7 @@ const tmp = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, curve: 0 };
 export function stepRider(r, input, track, dt) {
   r.throttle = input.throttle; r.brake = input.brake; r.steer = input.steer;
   r.punchReady = false;
+  r.punchStarted = false;
   r.lastHitT += dt;
   r.hitFlash = Math.max(0, r.hitFlash - dt);
   if (r.state !== 'ride' && r.state !== 'finished') return;
@@ -106,6 +107,7 @@ export function stepRider(r, input, track, dt) {
     r.punchSide = input.punch > 0 ? 1 : -1;
     r.punchT = PUNCH_TIME;
     r.punchWind = PUNCH_WINDUP;
+    r.punchStarted = true;
     r.punchCooldown = r.weapon ? 0.62 : 0.5;
   }
 }
