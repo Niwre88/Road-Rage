@@ -80,4 +80,20 @@ describe('Race', () => {
     race.step(0.1, GAS);
     expect(c.s).not.toBe(s0);
   });
+  it('guard rails: hard hit crashes, a light scrape just slides along', () => {
+    const race = mkRace({ segments: [{ len: 200, curve: 0, hill: 0 }, { len: 300, curve: 0.009, hill: 0 }, { len: 500, curve: 0, hill: 0 }] });
+    skipCountdown(race);
+    const p = race.player;
+    const hw = race.track.halfWidth;
+    p.s = 350; p.x = -(hw + 1.2); p.speed = 40; p.vx = -6;
+    race.step(1 / 60, { ...IDLE, steer: -1 });
+    expect(p.state).toBe('crash');
+    const race2 = mkRace({ segments: [{ len: 200, curve: 0, hill: 0 }, { len: 300, curve: 0.009, hill: 0 }, { len: 500, curve: 0, hill: 0 }] });
+    skipCountdown(race2);
+    const q = race2.player;
+    q.s = 350; q.x = -(hw + 1.25); q.speed = 15; q.vx = -0.5;
+    for (let i = 0; i < 30; i++) race2.step(1 / 60, IDLE);
+    expect(q.state).toBe('ride');
+    expect(q.x).toBeGreaterThanOrEqual(-(hw + 1.35));
+  });
 });

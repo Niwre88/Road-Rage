@@ -6,10 +6,12 @@ import { createRider, stepRider, topSpeedOf } from './rider.js';
 import { resolvePunch, crash, updateCrash } from './combat.js';
 import { aiInput, makeBrain } from './ai.js';
 import { Traffic } from './traffic.js';
+import { planRoadside, railAt } from '../track/roadside.js';
 
 const GRID_X = [-5.2, -1.8, 1.8, 5.2];
 const OBSTACLE_X = 7; // metres beyond the asphalt where trees/rails start
 const BUST_RANGE = 30;
+const RAIL_X = 1.3; // guard rail distance beyond the asphalt edge
 
 export class Race {
   constructor(trackDef, { level = 1, bike = BIKES[0], bikeDamage = 0, seed = Date.now() % 100000, segments, traffic = true, police = true, playerName = 'Du' } = {}) {
@@ -17,6 +19,7 @@ export class Race {
     this.level = level;
     this.rng = mulberry32(seed);
     this.track = buildTrack({ segments: segments || makeSegments(trackDef, level) });
+    this.roadside = planRoadside(this.track, trackDef, trackDef.seed || 1);
     this.time = 0;
     this.countdown = 3.5;
     this.lastCount = 4;
@@ -122,6 +125,22 @@ export class Race {
         if (r.punchReady) {
           const hit = resolvePunch(r, r.punchSide, all, this.rng);
           if (hit) this.emit('hit', { attacker: r, ...hit });
+        }
+        // Guard rails
+        const side = r.x > 0 ? 1 : -1;
+        const railX = track.halfWidth + RAIL_X;
+        if (Math.abs(r.x) > railX && railAt(this.roadside, r.s, side)) {
+          if (Math.abs(r.vx) > 2.5 || (r.speed > 30 && Math.abs(r.vx) > 1.2)) {
+            r.x = side * (railX - 0.1);
+            crash(r, 'rail', -side);
+            r.speed *= 0.5;
+            this.emit('crash', { rider: r, cause: 'rail' });
+          } else {
+            r.x = side * railX;
+            r.vx = -side * 0.5;
+            r.speed *= 0.985;
+            if (r.isPlayer) this.emit('scrape', { rider: r });
+          }
         }
         // Obstacles next to the road
         if (Math.abs(r.x) > track.halfWidth + OBSTACLE_X && r.speed > 12) {

@@ -12,11 +12,11 @@ export const BIKES = [
 export const bikeById = (id) => BIKES.find((b) => b.id === id) || BIKES[0];
 
 export const TRACKS = [
-  { id: 'gruenland', name: 'Grünland-Tour', theme: 'meadow', seed: 1101, curviness: 1.0, hilliness: 1.0, desc: 'Sanfte Hügel, Weiden und Dörfer.' },
-  { id: 'kueste', name: 'Küstenstraße', theme: 'coast', seed: 2207, curviness: 1.2, hilliness: 0.6, desc: 'Meer, Klippen und enge Kurven.' },
-  { id: 'canyon', name: 'Roter Canyon', theme: 'desert', seed: 3313, curviness: 0.8, hilliness: 1.4, desc: 'Lange Geraden durch die Wüste.' },
-  { id: 'waldpass', name: 'Waldpass', theme: 'forest', seed: 4421, curviness: 1.35, hilliness: 1.6, desc: 'Steile Bergstraße zwischen Tannen.' },
-  { id: 'abendroute', name: 'Abendroute', theme: 'dusk', seed: 5531, curviness: 1.1, hilliness: 1.0, desc: 'Felder im Sonnenuntergang.' },
+  { id: 'gruenland', name: 'Grünland-Tour', theme: 'meadow', seed: 1101, curviness: 1.0, hilliness: 1.0, rails: 0.3, waterSide: 0, desc: 'Sanfte Hügel, Weiden und Dörfer.' },
+  { id: 'kueste', name: 'Küstenstraße', theme: 'coast', seed: 2207, curviness: 1.2, hilliness: 0.6, rails: 0.5, waterSide: -1, desc: 'Meer, Klippen und enge Kurven.' },
+  { id: 'canyon', name: 'Roter Canyon', theme: 'desert', seed: 3313, curviness: 0.8, hilliness: 1.4, rails: 0.2, waterSide: 0, desc: 'Lange Geraden durch die Wüste.' },
+  { id: 'waldpass', name: 'Waldpass', theme: 'forest', seed: 4421, curviness: 1.35, hilliness: 1.6, rails: 0.6, waterSide: 0, desc: 'Steile Bergstraße zwischen Tannen.' },
+  { id: 'abendroute', name: 'Abendroute', theme: 'dusk', seed: 5531, curviness: 1.1, hilliness: 1.0, rails: 0.25, waterSide: 0, desc: 'Felder im Sonnenuntergang.' },
 ];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) || TRACKS[0];
 
