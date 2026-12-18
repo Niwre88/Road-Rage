@@ -182,7 +182,7 @@ export function createMenus(root, device) {
         : `<h1 class="${res.place <= 3 ? 'good' : ''}">${res.place}. PLATZ</h1>`;
     const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
     const rows = st.map((r, i) => {
-      const gap = Math.max(0, race.track.length - r.s);
+      const gap = Math.max(0, race.finishS - r.s);
       const t = r.finished ? fmt(r.finishTime) : r.isPlayer && (res.busted || res.wrecked) ? '–' : gap > 999 ? `noch ${(gap / 1000).toFixed(1).replace('.', ',')} km` : `noch ${Math.round(gap)} m`;
       return `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}.</td><td><i class="dot" style="background:${hex(r.isPlayer ? 0xffd23f : r.color)}"></i>${esc(r.name)}</td><td>${esc(r.bike.name)}</td><td>${t}</td></tr>`;
     }).join('');

@@ -40,7 +40,7 @@ async function run(name, ctxOpts, steps) {
     await shot('5-pause');
     await page.click('[data-action=resume]');
     // jump to the finish to see the result screen
-    await page.evaluate(() => { const r = window.__game.race; r.player.s = r.track.length - 30; });
+    await page.evaluate(() => { const r = window.__game.race; r.player.s = r.finishS - 30; });
     await page.waitForSelector('.results', { timeout: 60000 });
     await page.waitForTimeout(500);
     await shot('6-results');

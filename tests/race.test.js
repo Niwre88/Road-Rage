@@ -37,7 +37,7 @@ describe('Race', () => {
     const race = mkRace();
     skipCountdown(race);
     const p = race.player;
-    p.s = race.track.length - 3; p.speed = 40;
+    p.s = race.finishS - 3; p.speed = 40;
     crash(p, 'car');
     let finishEvents = 0;
     for (let i = 0; i < 120; i++) {
@@ -95,5 +95,17 @@ describe('Race', () => {
     for (let i = 0; i < 30; i++) race2.step(1 / 60, IDLE);
     expect(q.state).toBe('ride');
     expect(q.x).toBeGreaterThanOrEqual(-(hw + 1.35));
+  });
+  it('has a run-out of at least 250 m road after the finish line', () => {
+    const race = mkRace();
+    expect(race.finishS).toBe(2000);
+    expect(race.track.length - race.finishS).toBeGreaterThanOrEqual(250);
+  });
+  it('finished AI riders slow down in the run-out', () => {
+    const race = mkRace();
+    skipCountdown(race);
+    for (let i = 0; i < 60 * 150 && race.riders.some((r) => !r.isPlayer && !r.finished); i++) race.step(1 / 60, GAS);
+    for (let i = 0; i < 60 * 20; i++) race.step(1 / 60, GAS);
+    for (const r of race.riders) expect(r.s).toBeLessThan(race.track.length);
   });
 });

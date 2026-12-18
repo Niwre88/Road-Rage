@@ -83,7 +83,7 @@ export function createRenderer(canvas, device) {
     const terrain = createTerrainModel(race.track, theme, seed);
     const road = buildRoad(race.track, theme, terrain, renderer, quality);
     scene.add(road.group);
-    const scenery = buildScenery(race.track, theme, terrain, race.roadside, renderer, quality);
+    const scenery = buildScenery(race.track, theme, terrain, race.roadside, renderer, quality, race.finishS);
     scene.add(scenery.group);
 
     // riders

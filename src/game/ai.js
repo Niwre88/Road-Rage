@@ -99,8 +99,12 @@ export function aiInput(r, race, dt) {
   const desiredVx = Math.max(-5, Math.min(5, (targetX - r.x) * 1.4));
   const steer = Math.max(-1, Math.min(1, (desiredVx + (tmp.curve * r.speed * r.speed * CENTRIFUGAL) / 7) / steerRate));
 
+  if (r.finished) {
+    targetSpeed = Math.max(0, 30 * (1 - (r.s - race.finishS) / 200));
+    punch = 0;
+  }
   const throttle = r.speed < targetSpeed ? 1 : 0.1;
-  const brake = r.speed > targetSpeed + 4 ? 0.6 : 0;
+  const brake = r.speed > targetSpeed + 4 ? 0.6 : r.finished && r.speed > targetSpeed ? 0.4 : 0;
   return { throttle, brake, steer, punch };
 }
 

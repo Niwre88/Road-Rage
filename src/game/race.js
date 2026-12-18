@@ -11,6 +11,7 @@ import { planRoadside, railAt } from '../track/roadside.js';
 const GRID_X = [-5.2, -1.8, 1.8, 5.2];
 const OBSTACLE_X = 7; // metres beyond the asphalt where trees/rails start
 const BUST_RANGE = 30;
+export const RUNOUT = 320;
 const RAIL_X = 1.3; // guard rail distance beyond the asphalt edge
 
 export class Race {
@@ -18,7 +19,10 @@ export class Race {
     this.trackDef = trackDef;
     this.level = level;
     this.rng = mulberry32(seed);
-    this.track = buildTrack({ segments: segments || makeSegments(trackDef, level) });
+    const segs = segments || makeSegments(trackDef, level);
+    this.finishS = segs.reduce((a, g) => a + g.len, 0);
+    // straight run-out after the finish line so riders can slow down on real road
+    this.track = buildTrack({ segments: [...segs, { len: RUNOUT, curve: 0, hill: 0 }] });
     this.roadside = planRoadside(this.track, trackDef, trackDef.seed || 1);
     this.time = 0;
     this.countdown = 3.5;
@@ -53,7 +57,7 @@ export class Race {
         this.riders.push(r);
       }
     }
-    this.traffic = traffic ? new Traffic(rng, { density: 5 + level * 1.6, trackLength: this.track.length }) : null;
+    this.traffic = traffic ? new Traffic(rng, { density: 5 + level * 1.6, trackLength: this.finishS }) : null;
     if (this.traffic) this.traffic.update(0, this.player.s);
   }
 
@@ -84,7 +88,8 @@ export class Race {
 
   playerAutopilot() {
     const p = this.player;
-    return { throttle: p.speed < 18 ? 0.6 : 0, brake: p.speed > 22 ? 0.3 : 0, steer: Math.max(-1, Math.min(1, (3.5 - p.x) * 0.3)), punch: 0 };
+    const target = p.finished ? Math.max(0, 18 * (1 - (p.s - this.finishS) / 220)) : 18;
+    return { throttle: p.speed < target ? 0.6 : 0, brake: p.speed > target + 3 ? 0.5 : 0, steer: Math.max(-1, Math.min(1, (3.5 - p.x) * 0.3)), punch: 0 };
   }
 
   endRace(extra) {
@@ -159,7 +164,7 @@ export class Race {
 
     // Finish line
     for (const r of this.riders) {
-      if (!r.finished && r.s >= track.length) {
+      if (!r.finished && r.s >= this.finishS) {
         r.finished = true;
         r.finishTime = this.time;
         r.place = this.riders.filter((o) => o.finished).length;
@@ -228,13 +233,13 @@ export class Race {
     if (!this.result) {
       this.copTimer -= dt;
       const maxCops = Math.min(3, this.level - 1);
-      if (this.copTimer <= 0 && this.police.length < maxCops && p.state === 'ride' && p.s > 300 && p.s < this.track.length - 400) {
+      if (this.copTimer <= 0 && this.police.length < maxCops && p.state === 'ride' && p.s > 300 && p.s < this.finishS - 400) {
         this.copTimer = 30 + this.rng() * 30;
         this.spawnCop(p.s - 90);
       }
     }
     // Cops that fall far behind give up (after a crash for example) and come back later.
-    this.police = this.police.filter((c) => c.s > p.s - 260 && c.s < this.track.length);
+    this.police = this.police.filter((c) => c.s > p.s - 260 && c.s < this.finishS);
     const near = this.police.some((c) => Math.abs(c.s - p.s) < 140 && c.state !== 'crash');
     if (near !== this.sirenOn) { this.sirenOn = near; this.emit('siren', { on: near }); }
   }

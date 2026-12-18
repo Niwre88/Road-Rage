@@ -128,12 +128,12 @@ export function createHud(root, device) {
       placeB.textContent = String(st.indexOf(p) + 1);
       placeN.textContent = '/' + race.riders.length;
       time.textContent = fmtTime(race.time);
-      const left = Math.max(0, race.track.length - p.s);
+      const left = Math.max(0, race.finishS - p.s);
       dist.textContent = left > 999 ? (left / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(left) + ' m';
       ensureDots(race.riders.length);
       race.riders.forEach((r, i) => {
         const d = dots[i];
-        d.style.left = (Math.min(1, r.s / race.track.length) * 100).toFixed(2) + '%';
+        d.style.left = (Math.min(1, r.s / race.finishS) * 100).toFixed(2) + '%';
         d.className = r.isPlayer ? 'me' : (r.state === 'crash' ? 'down' : '');
       });
       hp.style.width = Math.max(0, (p.health / p.maxHealth) * 100) + '%';

@@ -101,7 +101,7 @@ function houseGeometries() {
   return { body, roof: mergeGeometries([roof.toNonIndexed(), chimney.toNonIndexed()].map((g) => { g.deleteAttribute('uv'); return g; })) };
 }
 
-export function buildScenery(track, theme, terrain, roadside, renderer, quality) {
+export function buildScenery(track, theme, terrain, roadside, renderer, quality, finishS = track.length) {
   const group = new THREE.Group();
   const rng = mulberry32(terrain.seed * 7 + 3);
   const hw = track.halfWidth;
@@ -368,7 +368,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality)
     group.add(g);
   };
   gantry(34, 'ROAD RAGE', '#c81d25');
-  gantry(track.length, 'ZIEL', '#1d5fc8');
+  gantry(finishS, 'ZIEL', '#1d5fc8');
 
   return { group };
 }
