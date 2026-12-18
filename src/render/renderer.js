@@ -1,0 +1,273 @@
+// Three.js scene management: builds the world for a race and mirrors the race state every frame.
+import * as THREE from 'three';
+import { createSky, createMountains } from './sky.js';
+import { createTerrainModel, buildRoad } from './road.js';
+import { buildScenery } from './scenery.js';
+import { createBikeModel } from './bikeModel.js';
+import { createCarModel } from './carModel.js';
+import { themeOf } from './themes.js';
+
+const VIEW_RANGE = 420;
+
+export function createRenderer(canvas, device) {
+  const quality = device.quality;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance', stencil: false });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = quality !== 'low';
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  const maxDpr = quality === 'high' ? 2 : quality === 'medium' ? 1.6 : 1;
+  let resScale = 1;
+  const camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.1, 5000);
+  let scene = null, world = null;
+
+  function resize() {
+    const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr) * resScale);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    // keep a wide enough horizontal view in portrait
+    camera.userData.baseFov = camera.aspect < 1 ? 80 : 62;
+    camera.updateProjectionMatrix();
+  }
+
+  function disposeWorld() {
+    if (!scene) return;
+    scene.traverse((o) => {
+      if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+    });
+    if (world?.envRT) world.envRT.dispose();
+    scene = null; world = null;
+  }
+
+  function setRace(race) {
+    disposeWorld();
+    const theme = themeOf(race.trackDef.theme);
+    scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
+    scene.background = new THREE.Color(theme.fog);
+
+    const sky = createSky(theme, quality);
+    // environment map from the sky, for glossy paint and chrome
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    const envSky = createSky(theme, 'low');
+    envScene.add(envSky.mesh);
+    const groundDisk = new THREE.Mesh(new THREE.CircleGeometry(3000, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: theme.far }));
+    groundDisk.position.y = -20;
+    envScene.add(groundDisk);
+    const envRT = pmrem.fromScene(envScene, 0.02);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+
+    scene.add(sky.mesh);
+    const mountains = createMountains(theme, race.trackDef.seed);
+    scene.add(mountains);
+
+    const hemi = new THREE.HemisphereLight(theme.hemi[0], theme.hemi[1], theme.hemi[2]);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
+    sun.castShadow = quality !== 'low';
+    const sm = quality === 'high' ? 2048 : 1024;
+    sun.shadow.mapSize.set(sm, sm);
+    const sc = sun.shadow.camera;
+    sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.near = 1; sc.far = 500;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.04;
+    scene.add(sun, sun.target);
+
+    const seed = race.trackDef.seed;
+    const terrain = createTerrainModel(race.track, theme, seed);
+    const road = buildRoad(race.track, theme, terrain, renderer, quality);
+    scene.add(road.group);
+    const scenery = buildScenery(race.track, theme, terrain, race.roadside, renderer, quality);
+    scene.add(scenery.group);
+
+    // riders
+    const bikes = new Map();
+    for (const r of race.riders) bikes.set(r, makeBike(r));
+    world = { theme, sky, mountains, sun, hemi, road, terrain, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(scene), shake: 0 };
+    scene.add(...[...bikes.values()].map((b) => b.root));
+    resize();
+  }
+
+  function makeBike(r) {
+    const helmet = r.isPlayer ? 0xffd23f : new THREE.Color(r.color).offsetHSL(0.08, 0, 0.12).getHex();
+    return createBikeModel({ color: r.bike.color, accent: r.bike.accent, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop });
+  }
+
+  const w = {}, smp = {};
+  function placeOnTrack(obj, track, s, x, yawExtra = 0) {
+    track.toWorld(s, x, w);
+    track.sample(s, smp);
+    obj.position.set(w.x, smp.y, w.z);
+    obj.rotation.order = 'YXZ';
+    obj.rotation.set(smp.pitch, -smp.heading - yawExtra, 0);
+  }
+
+  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpV = new THREE.Vector3();
+  function sync(race, dt, view = 'chase') {
+    if (!world) return;
+    const track = race.track;
+    const p = race.player;
+    const cockpit = view === 'cockpit';
+    // bikes
+    for (const r of race.riders) {
+      const b = world.bikes.get(r);
+      const visible = Math.abs(r.s - p.s) < VIEW_RANGE;
+      b.root.visible = visible;
+      if (!visible) continue;
+      placeOnTrack(b.root, track, r.s, r.state === 'crash' ? r.x : r.x, r.state === 'crash' ? 0 : r.yaw);
+      b.update(r, dt, { cockpit: cockpit && r.isPlayer });
+    }
+    // police (dynamic)
+    const seenCops = new Set();
+    for (const c of race.police) {
+      seenCops.add(c);
+      let b = world.cops.get(c);
+      if (!b) { b = makeBike(c); world.cops.set(c, b); scene.add(b.root); }
+      placeOnTrack(b.root, track, c.s, c.x, c.state === 'crash' ? 0 : c.yaw);
+      b.update(c, dt);
+    }
+    for (const [c, b] of world.cops) if (!seenCops.has(c)) { scene.remove(b.root); b.dispose(); world.cops.delete(c); }
+    // cars
+    if (race.traffic) {
+      const seen = new Set();
+      for (const c of race.traffic.cars) {
+        seen.add(c.id);
+        let m = world.cars.get(c.id);
+        if (!m) { m = createCarModel(c.kind, c.color); world.cars.set(c.id, m); scene.add(m); }
+        placeOnTrack(m, track, c.s, c.x, c.dir < 0 ? Math.PI : 0);
+        m.visible = Math.abs(c.s - p.s) < VIEW_RANGE + 200;
+      }
+      for (const [id, m] of world.cars) if (!seen.has(id)) { scene.remove(m); world.cars.delete(id); }
+    }
+
+    // camera
+    const fovBoost = Math.min(1, p.speed / 75) * 12;
+    camera.fov += ((camera.userData.baseFov || 62) + (cockpit ? 6 : 0) + fovBoost - camera.fov) * Math.min(1, dt * 3);
+    camera.near = cockpit ? 0.05 : 0.1;
+    camera.updateProjectionMatrix();
+    const cs = world.camState || (world.camState = { x: p.x, s: p.s, y: 0, roll: 0 });
+    cs.x += (p.x - cs.x) * Math.min(1, dt * (cockpit ? 20 : 5));
+    cs.roll += ((cockpit ? -p.lean * 0.55 : -p.lean * 0.04) - cs.roll) * Math.min(1, dt * 6);
+    if (cockpit && p.state !== 'crash') {
+      track.toWorld(p.s - 0.2, cs.x, w);
+      track.sample(p.s, smp);
+      camPos.set(w.x, smp.y + 1.55, w.z);
+      track.toWorld(p.s + 30, cs.x * 0.9 + p.vx * 1.2, w);
+      camLook.set(w.x, track.sample(p.s + 30, smp).y + 1.0, w.z);
+    } else {
+      const back = 4.7 + Math.min(1.2, p.speed / 50);
+      track.toWorld(p.s - back, cs.x * 0.88, w);
+      const gy = track.sample(p.s - back, smp).y;
+      const py = track.sample(p.s, smp).y;
+      camPos.set(w.x, Math.max(gy, py) + 1.95, w.z);
+      track.toWorld(p.s + 10, cs.x * 0.95, w);
+      camLook.set(w.x, track.sample(p.s + 10, smp).y + 1.0, w.z);
+    }
+    // shake on hits / off-road
+    world.shake = Math.max(0, world.shake - dt * 2.5);
+    const sh = world.shake * 0.25 + (p.offroad ? 0.04 * Math.min(1, p.speed / 20) : 0);
+    if (sh > 0) camPos.add(tmpV.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
+    camera.position.copy(camPos);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(camLook);
+    camera.rotateZ(cs.roll);
+
+    // follow sky, mountains, ground plates, sun
+    world.sky.mesh.position.copy(camera.position);
+    world.sky.material.uniforms.time.value += dt;
+    world.mountains.position.set(camera.position.x, world.terrain.minY - 5, camera.position.z);
+    world.road.ground.position.x = camera.position.x; world.road.ground.position.z = camera.position.z;
+    if (world.road.water) { world.road.water.position.x = camera.position.x; world.road.water.position.z = camera.position.z; }
+    track.toWorld(p.s + 12, p.x, w);
+    const sy = track.sample(p.s, smp).y;
+    world.sun.target.position.set(w.x, sy, w.z);
+    world.sun.position.set(w.x + world.sky.sunDir.x * 200, sy + world.sky.sunDir.y * 200, w.z + world.sky.sunDir.z * 200);
+    world.particles.update(dt, race, track, camera);
+  }
+
+  // dynamic resolution
+  let frameAvg = 16, adjustT = 0;
+  function render(dt = 1 / 60) {
+    if (!scene) return;
+    renderer.render(scene, camera);
+    frameAvg += (dt * 1000 - frameAvg) * 0.05;
+    adjustT += dt;
+    if (adjustT > 1.5) {
+      adjustT = 0;
+      if (frameAvg > 22 && resScale > 0.55) { resScale = Math.max(0.55, resScale - 0.1); resize(); }
+      else if (frameAvg < 15 && resScale < 1) { resScale = Math.min(1, resScale + 0.05); resize(); }
+    }
+  }
+
+  return {
+    renderer, camera, setRace, sync, render, resize, quality,
+    shake(v) { if (world) world.shake = Math.max(world.shake, v); },
+    puff(kind, race, rider) { if (world) world.particles.emit(kind, race.track, rider); },
+    dispose: disposeWorld,
+  };
+}
+
+// Small pooled sprite particles: dust (off-road), smoke (crash), sparks (rail).
+function createParticles(scene) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  const pool = [];
+  for (let i = 0; i < 70; i++) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
+    m.visible = false;
+    scene.add(m);
+    pool.push({ m, life: 0, max: 1, vx: 0, vy: 0, vz: 0, grow: 1 });
+  }
+  let idx = 0;
+  const w = {};
+  function spawn(x, y, z, color, size, life, vx, vy, vz, grow) {
+    const p = pool[idx = (idx + 1) % pool.length];
+    p.m.position.set(x, y, z);
+    p.m.material.color.set(color);
+    p.m.scale.setScalar(size);
+    p.m.visible = true;
+    Object.assign(p, { life, max: life, vx, vy, vz, grow, size });
+  }
+  let acc = 0;
+  return {
+    emit(kind, track, r) {
+      track.toWorld(r.s, r.x, w);
+      const y = track.sample(r.s).y;
+      if (kind === 'crash') for (let i = 0; i < 12; i++) spawn(w.x + (Math.random() - 0.5), y + 0.4, w.z + (Math.random() - 0.5), 0xb8aa98, 1.2, 1.4, (Math.random() - 0.5) * 3, 1 + Math.random() * 1.5, (Math.random() - 0.5) * 3, 2.2);
+      if (kind === 'spark') for (let i = 0; i < 6; i++) spawn(w.x, y + 0.6, w.z, 0xffc040, 0.25, 0.3, (Math.random() - 0.5) * 6, Math.random() * 3, (Math.random() - 0.5) * 6, 0.2);
+      if (kind === 'hit') for (let i = 0; i < 5; i++) spawn(w.x, y + 1.3, w.z, 0xffffff, 0.35, 0.25, (Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4, 1.5);
+    },
+    update(dt, race, track, camera) {
+      // continuous dust for riders off-road
+      acc += dt;
+      if (acc > 0.05) {
+        acc = 0;
+        for (const r of race.riders) {
+          if (r.offroad && r.speed > 5 && r.state === 'ride' && Math.abs(r.s - race.player.s) < 120) {
+            track.toWorld(r.s - 0.8, r.x, w);
+            const y = track.sample(r.s).y;
+            spawn(w.x, y + 0.3, w.z, 0xc8b496, 0.9, 0.9, (Math.random() - 0.5) * 1.5, 0.8, (Math.random() - 0.5) * 1.5, 2.5);
+          }
+        }
+      }
+      for (const p of pool) {
+        if (p.life <= 0) { if (p.m.visible) p.m.visible = false; continue; }
+        p.life -= dt;
+        const k = p.life / p.max;
+        p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
+        p.m.scale.setScalar(p.size * (1 + (1 - k) * p.grow));
+        p.m.material.opacity = k * 0.7;
+      }
+    },
+  };
+}

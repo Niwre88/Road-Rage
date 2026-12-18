@@ -35,7 +35,7 @@ export function asphaltTexture(renderer, halfWidth = 7.5) {
   const pxPerM = W / (halfWidth * 2);
   ctx.fillStyle = '#5a5b62';
   ctx.fillRect(0, 0, W, H);
-  speckle(ctx, W, H, 60000, rng, ['#4d4e55', '#66676e', '#55565c', '#707178', '#48494f'], 2.2);
+  speckle(ctx, W, H, 90000, rng, ['#4f5057', '#64656c', '#57585e', '#6c6d74', '#4a4b51'], 1.3);
   // subtle tyre-worn tracks in every lane
   const lanes = [-5.6, -1.9, 1.9, 5.6];
   for (const lx of lanes) {
@@ -55,10 +55,6 @@ export function asphaltTexture(renderer, halfWidth = 7.5) {
     ctx.moveTo(x, y);
     for (let k = 0; k < 6; k++) { x += (rng() - 0.5) * 50; y += rng() * 30; ctx.lineTo(x, y); }
     ctx.stroke();
-  }
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = `rgba(70,70,78,${0.35 + rng() * 0.2})`;
-    ctx.fillRect(rng() * W, rng() * H, 60 + rng() * 120, 40 + rng() * 140);
   }
   const lineW = 0.14 * pxPerM;
   const paint = (x, y, w, h, color) => {
