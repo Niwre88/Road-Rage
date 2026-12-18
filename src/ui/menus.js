@@ -45,7 +45,7 @@ export function createMenus(root, device) {
     show(`
       <div class="screen title-screen">
         <div class="logo"><span class="l1">ROAD</span><span class="l2">RAGE</span></div>
-        <p class="tag">Motorrad-Kampfrennen · Faust, Knüppel, Vollgas</p>
+        <p class="tag">Motorrad-Kampfrennen · Faust, Baseballschläger, Vollgas</p>
         ${save.champion ? '<div class="champ">🏆 Champion! Alle Level gewonnen</div>' : ''}
         <div class="menu-buttons">
           <button class="btn primary big" data-action="race">Rennen fahren</button>
@@ -153,7 +153,8 @@ export function createMenus(root, device) {
         <div class="head"><button class="btn back" data-action="back">‹ Zurück</button><h2>So wird gespielt</h2></div>
         ${device.touch ? touch : kb}
         <ul class="rules">
-          <li>Schlag Gegner vom Motorrad, wenn sie neben dir fahren. Wer einen bewaffneten Fahrer ausknockt, schnappt sich seinen <b>Knüppel</b> oder die <b>Kette</b>.</li>
+          <li>Schlag Gegner vom Motorrad, wenn sie neben dir fahren. Viele Rivalen sind bewaffnet: <b>Knüppel</b>, <b>Kette</b>, <b>Baseballschläger</b>, <b>Eisenrohr</b> oder <b>Brecheisen</b>. Die Polizei hat einen <b>Schlagstock</b>.</li>
+          <li>Knock einen bewaffneten Fahrer aus, dann gehört seine Waffe dir. Triffst du ihn mitten im Ausholen, kannst du sie ihm auch direkt aus der Hand reißen.</li>
           <li>Achtung vor Gegenverkehr, Leitplanken und Bäumen – jeder Sturz beschädigt dein Motorrad. Bei 0% Zustand ist es ein Totalschaden.</li>
           <li>Ab Level 2 ist die <b>Polizei</b> unterwegs. Liegst du am Boden, während sie in der Nähe ist: verhaftet und Strafe zahlen!</li>
           <li>Platz 1–3 bringt Preisgeld. Kauf dir in der Garage schnellere Motorräder.</li>

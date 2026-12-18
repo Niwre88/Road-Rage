@@ -6,12 +6,14 @@ import { buildScenery } from './scenery.js';
 import { createBikeModel } from './bikeModel.js';
 import { createCarModel } from './carModel.js';
 import { themeOf } from './themes.js';
+import { createPost } from './post.js';
+import { wind } from './vegetation.js';
 
 const VIEW_RANGE = 420;
 
 export function createRenderer(canvas, device) {
   const quality = device.quality;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance', stencil: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -20,12 +22,13 @@ export function createRenderer(canvas, device) {
   const maxDpr = quality === 'high' ? 2 : quality === 'medium' ? 1.6 : 1;
   let resScale = 1;
   const camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.1, 5000);
-  let scene = null, world = null;
+  let scene = null, world = null, post = null;
 
   function resize() {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr) * resScale);
     renderer.setSize(w, h, false);
+    if (post) post.setSize(w, h, renderer.getPixelRatio());
     camera.aspect = w / h;
     // keep a wide enough horizontal view in portrait
     camera.userData.baseFov = camera.aspect < 1 ? 80 : 62;
@@ -36,7 +39,11 @@ export function createRenderer(canvas, device) {
     if (!scene) return;
     scene.traverse((o) => {
       if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
-      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+        if (m.userData.shared) return;
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'alphaMap']) if (m[k] && !m[k].userData.shared) m[k].dispose();
+        m.dispose();
+      });
     });
     if (world?.envRT) world.envRT.dispose();
     scene = null; world = null;
@@ -64,7 +71,7 @@ export function createRenderer(canvas, device) {
     pmrem.dispose();
 
     scene.add(sky.mesh);
-    const mountains = createMountains(theme, race.trackDef.seed);
+    const mountains = createMountains(theme, race.trackDef.seed, quality);
     scene.add(mountains);
 
     const hemi = new THREE.HemisphereLight(theme.hemi[0], theme.hemi[1], theme.hemi[2]);
@@ -89,14 +96,18 @@ export function createRenderer(canvas, device) {
     // riders
     const bikes = new Map();
     for (const r of race.riders) bikes.set(r, makeBike(r));
-    world = { theme, sky, mountains, sun, hemi, road, terrain, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(scene), shake: 0 };
+    world = { theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(scene), shake: 0 };
     scene.add(...[...bikes.values()].map((b) => b.root));
+    if (!post) post = createPost(renderer, scene, camera, quality);
+    else post.setScene(scene, camera);
+    if (post) post.setGrade(theme.grade || {});
+    renderer.toneMappingExposure = theme.exposure || 1.0;
     resize();
   }
 
   function makeBike(r) {
     const helmet = r.isPlayer ? 0xffd23f : new THREE.Color(r.color).offsetHSL(0.08, 0, 0.12).getHex();
-    return createBikeModel({ color: r.bike.color, accent: r.bike.accent, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop });
+    return createBikeModel({ color: r.bike.color, accent: r.bike.accent, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1 });
   }
 
   const w = {}, smp = {};
@@ -113,6 +124,7 @@ export function createRenderer(canvas, device) {
     if (!world) return;
     const track = race.track;
     const p = race.player;
+    world.player = p;
     const cockpit = view === 'cockpit';
     // bikes
     for (const r of race.riders) {
@@ -184,6 +196,9 @@ export function createRenderer(canvas, device) {
     world.mountains.position.set(camera.position.x, world.terrain.minY - 5, camera.position.z);
     world.road.ground.position.x = camera.position.x; world.road.ground.position.z = camera.position.z;
     if (world.road.water) { world.road.water.position.x = camera.position.x; world.road.water.position.z = camera.position.z; }
+    world.road.update(dt, camera.position);
+    world.scenery.update(p.s);
+    wind.value += dt;
     track.toWorld(p.s + 12, p.x, w);
     const sy = track.sample(p.s, smp).y;
     world.sun.target.position.set(w.x, sy, w.z);
@@ -195,10 +210,14 @@ export function createRenderer(canvas, device) {
   let frameAvg = 16, adjustT = 0;
   function render(dt = 1 / 60) {
     if (!scene) return;
-    renderer.render(scene, camera);
+    if (post) {
+      const p = world.player;
+      post.update(dt, p ? Math.max(0, (p.speed - 30) / 45) : 0, p && p.hitFlash > 0 ? p.hitFlash * 1.2 : 0);
+      post.render(dt);
+    } else renderer.render(scene, camera);
     frameAvg += (dt * 1000 - frameAvg) * 0.05;
     adjustT += dt;
-    if (adjustT > 1.5) {
+    if (adjustT > 1.5 && !device.fixedRes) {
       adjustT = 0;
       if (frameAvg > 22 && resScale > 0.55) { resScale = Math.max(0.55, resScale - 0.1); resize(); }
       else if (frameAvg < 15 && resScale < 1) { resScale = Math.min(1, resScale + 0.05); resize(); }
@@ -207,9 +226,10 @@ export function createRenderer(canvas, device) {
 
   return {
     renderer, camera, setRace, sync, render, resize, quality,
+    get scene() { return scene; },
     shake(v) { if (world) world.shake = Math.max(world.shake, v); },
     puff(kind, race, rider) { if (world) world.particles.emit(kind, race.track, rider); },
-    dispose: disposeWorld,
+    dispose() { disposeWorld(); if (post) { post.dispose(); post = null; } },
   };
 }
 
@@ -222,7 +242,7 @@ function createParticles(scene) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c);
   const pool = [];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 90; i++) {
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
     m.visible = false;
     scene.add(m);
@@ -230,10 +250,13 @@ function createParticles(scene) {
   }
   let idx = 0;
   const w = {};
-  function spawn(x, y, z, color, size, life, vx, vy, vz, grow) {
+  function spawn(x, y, z, color, size, life, vx, vy, vz, grow, glow = false) {
     const p = pool[idx = (idx + 1) % pool.length];
     p.m.position.set(x, y, z);
     p.m.material.color.set(color);
+    if (glow) p.m.material.color.multiplyScalar(3);
+    p.m.material.blending = glow ? THREE.AdditiveBlending : THREE.NormalBlending;
+    p.m.material.toneMapped = !glow;
     p.m.scale.setScalar(size);
     p.m.visible = true;
     Object.assign(p, { life, max: life, vx, vy, vz, grow, size });
@@ -244,8 +267,9 @@ function createParticles(scene) {
       track.toWorld(r.s, r.x, w);
       const y = track.sample(r.s).y;
       if (kind === 'crash') for (let i = 0; i < 12; i++) spawn(w.x + (Math.random() - 0.5), y + 0.4, w.z + (Math.random() - 0.5), 0xb8aa98, 1.2, 1.4, (Math.random() - 0.5) * 3, 1 + Math.random() * 1.5, (Math.random() - 0.5) * 3, 2.2);
-      if (kind === 'spark') for (let i = 0; i < 6; i++) spawn(w.x, y + 0.6, w.z, 0xffc040, 0.25, 0.3, (Math.random() - 0.5) * 6, Math.random() * 3, (Math.random() - 0.5) * 6, 0.2);
-      if (kind === 'hit') for (let i = 0; i < 5; i++) spawn(w.x, y + 1.3, w.z, 0xffffff, 0.35, 0.25, (Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4, 1.5);
+      if (kind === 'crash') for (let i = 0; i < 10; i++) spawn(w.x, y + 0.4, w.z, 0xffb040, 0.18, 0.45, (Math.random() - 0.5) * 9, Math.random() * 4, (Math.random() - 0.5) * 9, 0.1, true);
+      if (kind === 'spark') for (let i = 0; i < 10; i++) spawn(w.x, y + 0.6, w.z, 0xffb040, 0.16, 0.35, (Math.random() - 0.5) * 7, Math.random() * 3.5, (Math.random() - 0.5) * 7, 0.1, true);
+      if (kind === 'hit') for (let i = 0; i < 6; i++) spawn(w.x, y + 1.3, w.z, 0xfff0d0, 0.3, 0.22, (Math.random() - 0.5) * 5, Math.random() * 2.5, (Math.random() - 0.5) * 5, 1.2, true);
     },
     update(dt, race, track, camera) {
       // continuous dust for riders off-road
@@ -265,6 +289,7 @@ function createParticles(scene) {
         p.life -= dt;
         const k = p.life / p.max;
         p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
+        if (p.grow < 0.5) p.vy -= 9.8 * dt;
         p.m.scale.setScalar(p.size * (1 + (1 - k) * p.grow));
         p.m.material.opacity = k * 0.7;
       }

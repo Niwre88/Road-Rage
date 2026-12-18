@@ -1,7 +1,7 @@
 // Road ribbon, gravel verge and the rolling terrain on both sides, built in chunks along the track.
 import * as THREE from 'three';
 import { fbm2 } from '../core/noise.js';
-import { asphaltTexture, grassTexture, gravelTexture } from './textures.js';
+import { asphaltTexture, grassTexture, dirtTexture, rockTexture, waterNormalTexture } from './textures.js';
 
 export const VERGE = 2.2;
 const ROWS = [0, 1.5, 3.5, 6, 10, 16, 25, 38, 56, 80, 115, 160, 220, 300, 420];
@@ -52,26 +52,32 @@ export function createTerrainModel(track, theme, seed) {
 
 export function buildRoad(track, theme, terrain, renderer, quality) {
   const group = new THREE.Group();
-  const asphalt = asphaltTexture(renderer, track.halfWidth);
-  const grass = grassTexture(renderer);
-  const gravel = gravelTexture(renderer);
-  const roadMat = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.88, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const vergeMat = new THREE.MeshLambertMaterial({ map: gravel, color: theme.verge, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const terrainMat = new THREE.MeshLambertMaterial({ map: grass, vertexColors: true });
+  const asphalt = asphaltTexture(renderer, track.halfWidth, quality === 'high' ? 1024 : 512);
+  const grass = grassTexture(renderer, theme);
+  const dirt = dirtTexture(renderer, theme);
+  const rock = rockTexture(renderer, theme);
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: asphalt.map, normalMap: asphalt.normalMap, roughnessMap: asphalt.roughnessMap, normalScale: new THREE.Vector2(0.9, 0.9),
+    roughness: 1, metalness: 0.0, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const vergeMat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normalMap, roughness: 0.95, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const terrainMat = terrainMaterial(grass, dirt, rock, quality);
   const hw = track.halfWidth;
   const n = track.count;
   const tmp = {}, w = {};
   const grassCols = theme.grass.map((c) => new THREE.Color(c));
   const farCol = new THREE.Color(theme.far);
+  // inverse of the mean grass colour → vertex tints become relative to the texture
+  const meanGrass = grassCols.reduce((a, c) => a.add(c), new THREE.Color(0, 0, 0)).multiplyScalar(1 / grassCols.length);
+  const grassInv = new THREE.Color(1 / Math.max(0.05, meanGrass.r), 1 / Math.max(0.05, meanGrass.g), 1 / Math.max(0.05, meanGrass.b));
   const fieldCols = [new THREE.Color(0xc9b14a), new THREE.Color(0x9a7a3c), new THREE.Color(0x6f9a38), new THREE.Color(0xb8a050), new THREE.Color(0x4e7a2a)];
-  const rockCol = new THREE.Color(theme.mesas ? 0xa8552e : 0x7f7a6e);
   const tStep = quality === 'low' ? 3 : 2;
 
   for (let c0 = 0; c0 < n - 1; c0 += CHUNK) {
     const c1 = Math.min(n - 1, c0 + CHUNK);
     // --- Road + verge ---
-    const rp = [], ruv = [], ridx = [];
-    const vp = [], vuv = [], vidx = [];
+    const rp = [], ruv = [], ridx = [], rc = [];
+    const vp = [], vuv = [], vidx = [], vc = [];
     const laterals = [-hw - VERGE, -hw, hw, hw + VERGE];
     for (let i = c0; i <= c1; i++) {
       const s = Math.min(i * track.step, track.length);
@@ -80,8 +86,14 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
         const lat = laterals[k];
         track.toWorld(s, lat, w);
         const y = k === 0 || k === 3 ? tmp.y - 0.12 : tmp.y;
-        if (k === 1 || k === 2) { rp.push(w.x, y, w.z); ruv.push(k === 1 ? 0 : 1, s / 12); }
+        if (k === 1 || k === 2) {
+          rp.push(w.x, y, w.z); ruv.push(k === 1 ? 0 : 1, s / 12);
+          const m = 0.9 + fbm2(s * 0.011, k * 3.1, 404, 3) * 0.2;
+          rc.push(m, m, m);
+        }
         vp.push(w.x, y - 0.01, w.z); vuv.push(lat / 3, s / 3);
+        const vm = k === 0 || k === 3 ? 0.78 : 1.0;
+        vc.push(vm, vm, vm);
       }
       if (i < c1) {
         const r = (i - c0) * 2, v = (i - c0) * 4;
@@ -92,6 +104,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
     const roadGeo = new THREE.BufferGeometry();
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(ruv, 2));
+    roadGeo.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3));
     roadGeo.setIndex(ridx);
     roadGeo.computeVertexNormals();
     const road = new THREE.Mesh(roadGeo, roadMat);
@@ -100,6 +113,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
     const vergeGeo = new THREE.BufferGeometry();
     vergeGeo.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3));
     vergeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(vuv, 2));
+    vergeGeo.setAttribute('color', new THREE.Float32BufferAttribute(vc, 3));
     vergeGeo.setIndex(vidx);
     vergeGeo.computeVertexNormals();
     const verge = new THREE.Mesh(vergeGeo, vergeMat);
@@ -107,7 +121,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
     group.add(verge);
 
     // --- Terrain both sides ---
-    const tp = [], tc = [], tuv = [], tidx = [];
+    const tp = [], tc = [], tuv = [], tidx = [], tsp = [];
     let vcount = 0;
     for (const side of [-1, 1]) {
       const base = vcount;
@@ -121,7 +135,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
           track.toWorld(s, lat, w);
           const y = terrain.height(s, lat);
           tp.push(w.x, y, w.z);
-          tuv.push(w.x / 5, w.z / 5);
+          tuv.push(w.x / 4, w.z / 4);
           // colour: grass patches, fields far away, blend into haze colour
           const pn = fbm2(w.x * 0.012, w.z * 0.012, terrain.seed + 3, 3);
           const col = grassCols[Math.min(grassCols.length - 1, Math.floor(pn * grassCols.length * 1.2))].clone();
@@ -131,10 +145,14 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
             const h = Math.abs(Math.sin(fx * 12.9898 + fz * 78.233) * 43758.5453) % 1;
             if (h < theme.crops) col.lerp(fieldCols[Math.floor(h * 97) % fieldCols.length], 0.85);
           }
-          if (dd < 4) col.multiplyScalar(0.85);
-          col.lerp(farCol, smoothstep(120, 420, dd) * 0.7);
-          const v = 0.92 + fbm2(w.x * 0.08, w.z * 0.08, 77, 2) * 0.16;
-          tc.push(col.r * v, col.g * v, col.b * v);
+          // grass texture carries the colour: the tint is a gentle variation around white
+          const tint = col.clone().multiply(grassInv);
+          tint.lerp(farCol.clone().multiply(grassInv), smoothstep(120, 420, dd) * 0.6);
+          const v = 0.9 + fbm2(w.x * 0.06, w.z * 0.06, 77, 2) * 0.2;
+          tc.push(tint.r * v, tint.g * v, tint.b * v);
+          // dirt near the verge and in random patches
+          const patch = smoothstep(0.66, 0.78, fbm2(w.x * 0.03, w.z * 0.03, terrain.seed + 11, 3));
+          tsp.push(0, Math.max(dd < 1.6 ? 0.85 : dd < 3.5 ? 0.35 : 0, patch * 0.8));
           vcount++;
         }
       }
@@ -151,17 +169,12 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
     tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
     tg.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3));
     tg.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2));
+    tg.setAttribute('splat', new THREE.Float32BufferAttribute(tsp, 2));
     tg.setIndex(tidx);
     tg.computeVertexNormals();
     // steep slopes become rock
-    const nrm = tg.attributes.normal, colA = tg.attributes.color;
-    for (let k = 0; k < nrm.count; k++) {
-      const ny = Math.abs(nrm.getY(k));
-      if (ny < 0.8) {
-        const t = smoothstep(0.8, 0.55, ny);
-        colA.setXYZ(k, colA.getX(k) + (rockCol.r - colA.getX(k)) * t, colA.getY(k) + (rockCol.g - colA.getY(k)) * t, colA.getZ(k) + (rockCol.b - colA.getZ(k)) * t);
-      }
-    }
+    const nrm = tg.attributes.normal, spA = tg.attributes.splat;
+    for (let k = 0; k < nrm.count; k++) spA.setX(k, smoothstep(0.86, 0.62, Math.abs(nrm.getY(k))));
     const terr = new THREE.Mesh(tg, terrainMat);
     terr.receiveShadow = quality !== 'low';
     group.add(terr);
@@ -174,9 +187,11 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
   ground.frustumCulled = false;
   group.add(ground);
 
-  let water = null;
+  let water = null, wt = 0;
   if (terrain.water) {
-    const wm = new THREE.MeshStandardMaterial({ color: terrain.water.color, roughness: 0.18, metalness: 0.1, transparent: true, opacity: 0.94 });
+    const wn = waterNormalTexture(renderer);
+    const wm = new THREE.MeshStandardMaterial({ color: terrain.water.color, roughness: 0.06, metalness: 0.0, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35) });
+    wn.repeat.set(160, 160);
     water = new THREE.Mesh(new THREE.CircleGeometry(3200, 64), wm);
     water.rotation.x = -Math.PI / 2;
     water.position.y = terrain.water.level;
@@ -184,5 +199,37 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
     group.add(water);
     ground.position.y = terrain.water.level - 30;
   }
-  return { group, ground, water, roadMat };
+  return { group, ground, water, roadMat, update(dt, cam) {
+    if (!water) return;
+    // keep the ripples fixed in the world although the plane follows the camera, plus a slow drift
+    wt += dt;
+    const nm = water.material.normalMap;
+    nm.offset.set((cam.x / 6400) * 160 + wt * 0.01, (-cam.z / 6400) * 160 + wt * 0.006);
+  } };
+}
+
+// Ground shader: grass at two scales (anti-tiling) blended with dirt and rock by a per-vertex splat (x = rock, y = dirt).
+function terrainMaterial(grass, dirt, rock, quality) {
+  const m = new THREE.MeshStandardMaterial({ map: grass.map, normalMap: quality === 'low' ? null : grass.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, metalness: 0, vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.dirtMap = { value: dirt.map };
+    sh.uniforms.rockMap = { value: rock.map };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 splat;\nvarying vec2 vSplat;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = splat;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D dirtMap;\nuniform sampler2D rockMap;\nvarying vec2 vSplat;')
+      .replace('#include <map_fragment>', `
+        vec3 gA = texture2D(map, vMapUv).rgb;
+        vec3 gB = texture2D(map, vMapUv * 0.29 + vec2(0.37, 0.11)).rgb;
+        vec3 grassC = mix(gA, gB, 0.45) * vColor.rgb;
+        vec3 dirtC = texture2D(dirtMap, vMapUv * 1.3).rgb;
+        vec3 rockC = texture2D(rockMap, vMapUv * 0.6).rgb;
+        vec3 groundC = mix(grassC, dirtC, clamp(vSplat.y, 0.0, 1.0));
+        groundC = mix(groundC, rockC, clamp(vSplat.x, 0.0, 1.0));
+        diffuseColor.rgb *= groundC;`)
+      .replace('#include <color_fragment>', '');
+  };
+  m.customProgramCacheKey = () => 'terrain-splat';
+  return m;
 }

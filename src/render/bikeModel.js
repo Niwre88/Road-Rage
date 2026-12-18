@@ -1,89 +1,282 @@
-// Procedural sport bike + rider. Local axes: forward = -z, up = +y, right = +x. Origin = ground under the bike centre.
+// Detailed procedural sport bike + rider. Local axes: forward = -z, up = +y, right = +x. Origin = ground under the bike centre.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CRASH_TIME } from '../game/combat.js';
+import { loft, lathe } from './loft.js';
 
 const WHEEL_R = 0.31;
+const FRONT_Z = -0.7, REAR_Z = 0.72;
 
+// ---------- helpers ----------
+function strip(g) {
+  const n = g.index ? g.toNonIndexed() : g;
+  for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
+  if (!n.attributes.uv) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2));
+  return n;
+}
 function col(geo, color) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
+  const g = strip(geo);
   const c = new THREE.Color(color);
   const n = g.attributes.position.count;
   const a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  if (g.attributes.uv) g.deleteAttribute('uv');
-  if (g.attributes.uv1) g.deleteAttribute('uv1');
+  return g;
+}
+// colour per vertex from its position
+function colorBy(geo, fn) {
+  const g = strip(geo);
+  const p = g.attributes.position, n = p.count;
+  const a = new Float32Array(n * 3), c = new THREE.Color();
+  for (let i = 0; i < n; i++) { c.set(fn(p.getX(i), p.getY(i), p.getZ(i))); a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
 const T = (g, x, y, z) => { g.translate(x, y, z); return g; };
-// cylinder from point a to point b
-function limb(a, b, r1, r2 = r1, seg = 8) {
+const up = new THREE.Vector3(0, 1, 0);
+// cylinder / capsule from point a to point b
+function tube(a, b, r1, r2 = r1, seg = 12) {
   const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
   const len = va.distanceTo(vb);
   const g = new THREE.CylinderGeometry(r2, r1, len, seg, 1);
   g.translate(0, len / 2, 0);
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize());
-  g.applyQuaternion(q);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, vb.clone().sub(va).normalize()));
   g.translate(va.x, va.y, va.z);
   return g;
 }
-function profile(points, depth, bevel = 0.05) {
-  const sh = new THREE.Shape();
-  points.forEach(([u, v], i) => (i ? sh.lineTo(u, v) : sh.moveTo(u, v)));
-  sh.closePath();
-  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 6 });
-  g.rotateY(Math.PI / 2);
-  g.translate(-depth / 2, 0, 0);
+function capsule(a, b, r, seg = 12) {
+  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
+  const len = va.distanceTo(vb);
+  const g = new THREE.CapsuleGeometry(r, len, 6, seg);
+  g.translate(0, len / 2, 0);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, vb.clone().sub(va).normalize()));
+  g.translate(va.x, va.y, va.z);
   return g;
 }
+const rbox = (w, h, d, r, x, y, z) => T(new RoundedBoxGeometry(w, h, d, 2, r), x, y, z);
+const ellipsoid = (rx, ry, rz, x, y, z, ws = 16, hs = 12) => T(new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz), x, y, z);
 
-// ---- shared geometries (built once) ----
+// ---------- shared bike geometry ----------
 let shared = null;
 function sharedGeometries() {
   if (shared) return shared;
-  // fairing / tank / tail: profile u = forward (-z), v = up
-  const fairing = mergeGeometries([
-    profile([[1.0, 0.7], [0.94, 0.84], [0.74, 0.93], [0.48, 0.99], [0.22, 1.01], [0.02, 0.95], [-0.12, 0.8], [-0.1, 0.5], [0.12, 0.36], [0.58, 0.38], [0.9, 0.52]], 0.24, 0.075),
-    profile([[0.0, 0.93], [-0.45, 0.97], [-0.84, 1.1], [-0.92, 1.08], [-0.8, 0.98], [-0.45, 0.86], [-0.1, 0.82]], 0.12, 0.05),
-  ].map((g) => g.toNonIndexed()));
-  fairing.computeVertexNormals();
+  // fairing + tank + tail as one smooth loft (painted with the livery)
+  const body = loft([
+    { z: -1.05, cy: 0.80, w: 0.04, top: 0.04, bot: 0.04, n: 2.2 },
+    { z: -0.98, cy: 0.80, w: 0.14, top: 0.12, bot: 0.12, n: 2.4 },
+    { z: -0.84, cy: 0.80, w: 0.21, top: 0.17, bot: 0.14, n: 2.6 },
+    { z: -0.66, cy: 0.80, w: 0.24, top: 0.18, bot: 0.15, n: 2.8 },
+    { z: -0.44, cy: 0.74, w: 0.25, top: 0.26, bot: 0.20, n: 2.9 },
+    { z: -0.28, cy: 0.70, w: 0.245, top: 0.33, bot: 0.31, n: 2.9 },
+    { z: -0.08, cy: 0.72, w: 0.215, top: 0.30, bot: 0.30, n: 2.9 },
+    { z: 0.12, cy: 0.80, w: 0.15, top: 0.16, bot: 0.22, n: 2.6 },
+    { z: 0.34, cy: 0.88, w: 0.12, top: 0.08, bot: 0.12, n: 2.5 },
+    { z: 0.62, cy: 0.95, w: 0.11, top: 0.07, bot: 0.09, n: 2.4 },
+    { z: 0.86, cy: 1.01, w: 0.07, top: 0.05, bot: 0.05, n: 2.2 },
+    { z: 0.98, cy: 1.04, w: 0.025, top: 0.025, bot: 0.025, n: 2.0 },
+  ], { segments: 32, steps: 4 });
+  const seat = loft([
+    { z: -0.04, cy: 0.98, w: 0.10, top: 0.02, bot: 0.03 },
+    { z: 0.08, cy: 0.985, w: 0.14, top: 0.045, bot: 0.04 },
+    { z: 0.30, cy: 0.99, w: 0.12, top: 0.04, bot: 0.04 },
+    { z: 0.40, cy: 1.03, w: 0.09, top: 0.04, bot: 0.03 },
+    { z: 0.52, cy: 1.03, w: 0.06, top: 0.03, bot: 0.02 },
+  ], { segments: 20, steps: 3 });
+  const screen = loft([
+    { z: -0.93, cy: 0.94, w: 0.10, top: 0.015, bot: 0.012 },
+    { z: -0.80, cy: 0.98, w: 0.15, top: 0.05, bot: 0.012 },
+    { z: -0.66, cy: 1.03, w: 0.16, top: 0.05, bot: 0.015 },
+    { z: -0.58, cy: 1.03, w: 0.15, top: 0.02, bot: 0.015 },
+  ], { segments: 20, steps: 3 });
 
-  const misc = mergeGeometries([
-    col(T(new THREE.BoxGeometry(0.24, 0.07, 0.5), 0, 0.95, 0.24), 0x151515),                   // seat
-    col(T(new THREE.BoxGeometry(0.28, 0.32, 0.5), 0, 0.5, -0.05), 0x3a3a40),                   // engine
-    col(limb([0, 0.42, 0.3], [0, WHEEL_R, 0.72], 0.05, 0.05), 0x2a2a2e),                        // swing arm
-    col(limb([0.1, WHEEL_R, -0.7], [0.1, 0.98, -0.52], 0.035), 0xd4af37),                       // fork L
-    col(limb([-0.1, WHEEL_R, -0.7], [-0.1, 0.98, -0.52], 0.035), 0xd4af37),                     // fork R
-    col(limb([-0.32, 0.98, -0.5], [0.32, 0.98, -0.5], 0.02), 0x222222),                         // handle bar
-    col(limb([0.12, 0.34, 0.05], [0.15, 0.52, 0.5], 0.035, 0.035), 0x9aa0a8),                    // exhaust pipe
-    col(limb([0.15, 0.5, 0.45], [0.16, 0.68, 0.8], 0.055, 0.06), 0xc8ccd2),                     // silencer
-    col(limb([0.16, 0.68, 0.8], [0.162, 0.69, 0.82], 0.045, 0.045), 0x111111),
-    col(T(new THREE.BoxGeometry(0.02, 0.22, 0.22), 0.11, WHEEL_R, -0.7), 0x9aa0a8),            // brake disc
-    col(T(new THREE.BoxGeometry(0.16, 0.12, 0.04), 0, 0.84, 0.88), 0x222222),                   // plate holder
-    col(T(new THREE.BoxGeometry(0.16, 0.025, 0.28), 0, 0.62, -0.72), 0x222222),                 // mudguard
+  // metal parts (vertex coloured)
+  const gold = 0xc9a24a, alu = 0xb8bec6, dark = 0x2a2c30, ti = 0x9aa3ad, black = 0x111214;
+  const metal = mergeGeometries([
+    ...[-1, 1].map((sx) => col(tube([sx * 0.085, 0.64, -0.635], [sx * 0.085, 0.99, -0.53], 0.027), gold)),        // fork tubes
+    ...[-1, 1].map((sx) => col(tube([sx * 0.085, WHEEL_R, FRONT_Z], [sx * 0.085, 0.66, -0.628], 0.036, 0.034), black)), // sliders
+    col(rbox(0.24, 0.04, 0.09, 0.015, 0, 0.99, -0.54), alu),                                                     // top clamp
+    ...[-1, 1].map((sx) => col(tube([sx * 0.09, 0.96, -0.5], [sx * 0.31, 0.93, -0.44], 0.014), alu)),          // clip-ons
+    col(tube([-0.04, 0.42, 0.25], [0.04, 0.42, 0.25], 0.05), dark),                                              // swingarm pivot
+    ...[-1, 1].map((sx) => {                                                                                       // swingarm (pivot → axle)
+      const g = new RoundedBoxGeometry(0.04, 0.1, 0.5, 2, 0.02);
+      g.scale(1, 1, 1).rotateX(Math.atan2(0.42 - WHEEL_R, REAR_Z - 0.25));
+      return col(T(g, sx * 0.105, (0.42 + WHEEL_R) / 2, (0.25 + REAR_Z) / 2), alu);
+    }),
+    col(tube([-0.13, WHEEL_R, REAR_Z], [0.13, WHEEL_R, REAR_Z], 0.022), alu),                                     // rear axle
+    col(tube([-0.13, WHEEL_R, FRONT_Z], [0.13, WHEEL_R, FRONT_Z], 0.02), alu),
+    col(rbox(0.30, 0.30, 0.42, 0.05, 0, 0.42, -0.06), dark),                                                      // engine
+    col(rbox(0.33, 0.12, 0.22, 0.03, 0, 0.62, -0.16), 0x3a3d42),                                                  // cylinder head
+    ...[0, 1, 2, 3].map((k) => col(rbox(0.34, 0.012, 0.2, 0.004, 0, 0.5 + k * 0.025, -0.16), 0x4a4e55)),         // fins
+    col(tube([0.0, 0.3, -0.2], [0.13, 0.26, 0.2], 0.035), ti),                                                   // header
+    col(tube([0.13, 0.26, 0.2], [0.17, 0.52, 0.6], 0.04), ti),
+    col(lathe([[0.0, 0], [0.065, 0.01], [0.07, 0.05], [0.07, 0.36], [0.055, 0.4], [0.04, 0.41], [0, 0.41]], 18).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(0.05, 0.52, 0.85).normalize())).translate(0.17, 0.5, 0.56), 0x8d949c), // silencer
+    col(tube([0.165, 0.71, 0.88], [0.168, 0.716, 0.895], 0.042), black),
+    // brake discs (front twin, rear single) – static, the rotating rim covers them
+    ...[-1, 1].map((sx) => col(tube([sx * 0.07, WHEEL_R, FRONT_Z], [sx * 0.074, WHEEL_R, FRONT_Z], 0.16, 0.16, 28), 0xa8adb4)),
+    col(tube([-0.075, WHEEL_R, REAR_Z], [-0.079, WHEEL_R, REAR_Z], 0.11, 0.11, 24), 0xa8adb4),
+    // calipers
+    ...[-1, 1].map((sx) => col(rbox(0.035, 0.11, 0.06, 0.012, sx * 0.095, WHEEL_R + 0.1, FRONT_Z + 0.09), 0xd0392b)),
+    col(rbox(0.03, 0.06, 0.08, 0.01, -0.095, WHEEL_R + 0.03, REAR_Z - 0.1), 0xd0392b),
+    // chain + sprocket
+    col(rbox(0.012, 0.05, 0.52, 0.01, -0.11, 0.33, 0.46), 0x3a3a3a),
+    col(tube([-0.115, 0.4, 0.2], [-0.105, 0.4, 0.2], 0.05, 0.05, 16), 0x555555),
+    // foot pegs + rear sets
+    ...[-1, 1].map((sx) => col(tube([sx * 0.12, 0.47, 0.16], [sx * 0.2, 0.47, 0.17], 0.012), alu)),
+    // mirror stems + plate holder
+    ...[-1, 1].map((sx) => col(tube([sx * 0.2, 0.93, -0.74], [sx * 0.27, 1.0, -0.72], 0.008), black)),
+    col(rbox(0.1, 0.2, 0.012, 0.004, 0, 0.88, 0.93), black),
+  ]);
+  const plastic = mergeGeometries([
+    ...[-1, 1].map((sx) => col(ellipsoid(0.055, 0.03, 0.04, sx * 0.29, 1.01, -0.72), 0x15161a)),                  // mirrors
+    ...[-1, 1].map((sx) => col(tube([sx * 0.27, 0.93, -0.44], [sx * 0.33, 0.93, -0.43], 0.019), 0x111111)),       // grips
+    col(rbox(0.2, 0.04, 0.32, 0.02, 0, 0.64, -0.72), 0x15161a),                                                   // front mudguard
+    col(rbox(0.13, 0.05, 0.28, 0.02, 0, 0.73, 0.82), 0x15161a),                                                   // hugger
+    col(rbox(0.11, 0.07, 0.008, 0.003, 0, 0.84, 0.938), 0xf2f2f2),                                                // number plate
+    col(T(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 14).rotateX(Math.PI / 2), 0, 0.98, -0.62), 0x1b1b1b), // dash
   ]);
   const lights = mergeGeometries([
-    col(T(new THREE.SphereGeometry(0.07, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2), 0.07, 0.76, -0.97), 0xfff8e0),
-    col(T(new THREE.SphereGeometry(0.07, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2), -0.07, 0.76, -0.97), 0xfff8e0),
-    col(T(new THREE.BoxGeometry(0.16, 0.04, 0.03), 0, 0.99, 0.92), 0xff2010),
+    ...[-1, 1].map((sx) => col(ellipsoid(0.055, 0.022, 0.02, sx * 0.075, 0.82, -0.975, 14, 8), 0xfff6e6)),
+    col(ellipsoid(0.06, 0.02, 0.012, 0, 1.03, 0.975, 14, 8), 0xff1608),
   ]);
-  const screen = new THREE.SphereGeometry(0.42, 12, 6, Math.PI * 0.72, Math.PI * 0.56, Math.PI * 0.18, Math.PI * 0.2);
-  screen.scale(0.55, 1, 1);
-  screen.translate(0, 0.73, -0.4);
 
-  const wheel = mergeGeometries([
-    col(new THREE.TorusGeometry(WHEEL_R - 0.06, 0.065, 10, 28).rotateY(Math.PI / 2), 0x18181a),
-    col(new THREE.CylinderGeometry(WHEEL_R - 0.1, WHEEL_R - 0.1, 0.05, 20).rotateZ(Math.PI / 2), 0x2d2f33),
-    ...[0, 1, 2, 3, 4].map((k) => col(new THREE.BoxGeometry(0.03, 0.04, (WHEEL_R - 0.1) * 2).rotateX((k / 5) * Math.PI), 0xb9bec6)),
-    col(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 10).rotateZ(Math.PI / 2), 0x9aa0a8),
+  // wheels: tyre (rubber) + rim/hub (metal), front narrower than rear
+  const tyre = (w) => strip(new THREE.TorusGeometry(WHEEL_R - 0.055, 0.055, 14, 48).scale(1, 1, w).rotateY(Math.PI / 2));
+  const rim = (rimColor) => mergeGeometries([
+    col(new THREE.TorusGeometry(WHEEL_R - 0.1, 0.012, 8, 40).rotateY(Math.PI / 2), rimColor),
+    col(new THREE.TorusGeometry(WHEEL_R - 0.112, 0.008, 6, 40).rotateY(Math.PI / 2).translate(0.03, 0, 0), rimColor),
+    col(new THREE.TorusGeometry(WHEEL_R - 0.112, 0.008, 6, 40).rotateY(Math.PI / 2).translate(-0.03, 0, 0), rimColor),
+    // five split spokes
+    ...Array.from({ length: 10 }, (_, k) => {
+      const a = (k / 10) * Math.PI * 2 + (k % 2 ? 0.12 : -0.12);
+      const r0 = 0.05, r1 = WHEEL_R - 0.11;
+      const pa = [0, Math.sin(a - (k % 2 ? 0.25 : -0.25)) * r0, Math.cos(a - (k % 2 ? 0.25 : -0.25)) * r0];
+      const pb = [0, Math.sin(a) * r1, Math.cos(a) * r1];
+      return col(tube(pa, pb, 0.011, 0.008, 6), rimColor);
+    }),
+    col(tube([-0.06, 0, 0], [0.06, 0, 0], 0.045, 0.045, 14), 0x9aa0a8),
   ]);
-  // shadow blob for cheap contact darkening
+  // contact shadow
   const blob = new THREE.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2).scale(0.55, 1, 1.35);
-
-  shared = { fairing, misc, lights, screen, wheel, blob };
-  Object.values(shared).forEach((geo) => { geo.userData.shared = true; });
+  shared = { body, seat, screen, metal, plastic, lights, tyreF: tyre(1.1), tyreR: tyre(1.45), rim, rims: new Map(), blob };
+  for (const v of Object.values(shared)) if (v && v.isBufferGeometry) v.userData.shared = true;
   return shared;
+}
+function rimGeometry(color) {
+  const s = sharedGeometries();
+  if (!s.rims.has(color)) { const g = s.rim(color); g.userData.shared = true; s.rims.set(color, g); }
+  return s.rims.get(color);
+}
+
+// ---------- livery texture (uv: u around the loft starting at the right side going over the top, v front→back) ----------
+const liveryCache = new Map();
+function liveryTexture(color, accent, number, isCop) {
+  const key = [color, accent, number, isCop].join('|');
+  if (liveryCache.has(key)) return liveryCache.get(key);
+  const W = 512, H = 256;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  const css = (v) => '#' + new THREE.Color(v).getHexString();
+  ctx.fillStyle = css(isCop ? 0xf4f4f4 : color); ctx.fillRect(0, 0, W, H);
+  // belly + lower sides darker
+  ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(W * 0.68, 0, W * 0.14, H);
+  const acc = css(isCop ? 0x1d3c8f : accent);
+  // side sweeps: u≈0.07 right side, u≈0.43 left side; top centre stripe at u=0.25
+  ctx.fillStyle = acc;
+  const sweep = (u0) => { ctx.beginPath(); ctx.moveTo(u0 * W, H * 0.05); ctx.lineTo((u0 + 0.05) * W, H * 0.05); ctx.lineTo((u0 + 0.02) * W, H * 0.75); ctx.lineTo((u0 - 0.03) * W, H * 0.75); ctx.fill(); };
+  sweep(0.06); sweep(0.42);
+  ctx.fillRect(W * 0.235, 0, W * 0.03, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillRect(W * 0.228, 0, W * 0.006, H); ctx.fillRect(W * 0.266, 0, W * 0.006, H);
+  if (isCop) {
+    // battenburg-ish checks on the sides
+    for (let k = 0; k < 8; k++) { ctx.fillStyle = k % 2 ? '#1d3c8f' : '#c8e000'; ctx.fillRect(W * 0.9, H * (0.12 + k * 0.05), W * 0.06, H * 0.05); ctx.fillRect(W * 0.54, H * (0.12 + k * 0.05), W * 0.06, H * 0.05); }
+  }
+  // race number on both side panels (left side is mirrored by the uv direction)
+  const num = (u, mirror) => {
+    ctx.save(); ctx.translate(u * W, H * 0.33); if (mirror) ctx.scale(-1, 1);
+    ctx.rotate(Math.PI / 2 * (mirror ? -1 : 1));
+    ctx.fillStyle = '#fafafa'; ctx.beginPath(); ctx.ellipse(0, 0, 24, 30, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.font = 'italic 900 34px Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(isCop ? 'P' : String(number), 0, 2);
+    ctx.restore();
+  };
+  num(0.94, false); num(0.56, true);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  liveryCache.set(key, t);
+  t.userData.shared = true;
+  return t;
+}
+
+// ---------- rider ----------
+function riderGeometries(jacket, helmet, isCop) {
+  const jc = new THREE.Color(jacket);
+  const dark = jc.clone().multiplyScalar(0.35);
+  const white = isCop ? 0xc8e000 : 0xf2f2f2;
+  const leg = isCop ? 0x1b2440 : jc.clone().lerp(new THREE.Color(0x15161a), 0.55).getHex();
+  // torso: loft along its own axis, then tilted forward over the tank
+  const torso = loft([
+    { z: 0, w: 0.15, top: 0.11, bot: 0.1 },
+    { z: 0.12, w: 0.14, top: 0.1, bot: 0.11 },
+    { z: 0.3, w: 0.18, top: 0.11, bot: 0.13 },
+    { z: 0.44, w: 0.2, top: 0.09, bot: 0.11 },
+    { z: 0.52, w: 0.12, top: 0.06, bot: 0.06 },
+  ], { segments: 20, steps: 3 });
+  const tA = new THREE.Vector3(0, 1.0, 0.25), tB = new THREE.Vector3(0, 1.33, -0.17);
+  // loft +z (hips → shoulders) onto the hip→shoulder direction; the loft's "bot" side ends up as the back
+  torso.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), tB.clone().sub(tA).normalize()));
+  torso.translate(tA.x, tA.y, tA.z);
+  const torsoC = colorBy(torso, (x, y, z) => (Math.abs(x) > 0.13 && y < 1.28 ? white : jacket));
+  const hump = colorBy(ellipsoid(0.13, 0.08, 0.16, 0, 1.36, 0.02), () => (isCop ? 0x1d3c8f : jacket));
+  const legs = [];
+  for (const sx of [-1, 1]) {
+    legs.push(col(capsule([sx * 0.13, 1.0, 0.24], [sx * 0.21, 0.84, -0.22], 0.078), leg));
+    legs.push(col(capsule([sx * 0.21, 0.84, -0.22], [sx * 0.19, 0.5, 0.1], 0.062), leg));
+    legs.push(col(rbox(0.05, 0.03, 0.1, 0.012, sx * 0.255, 0.8, -0.2), white));                    // knee slider
+    legs.push(col(capsule([sx * 0.19, 0.46, -0.02], [sx * 0.19, 0.47, 0.16], 0.055), 0x121212));  // boot
+    legs.push(col(capsule([sx * 0.19, 0.5, 0.1], [sx * 0.19, 0.6, 0.06], 0.058), isCop ? 0x111111 : 0xe8e8e8)); // boot top
+  }
+  const body = mergeGeometries([
+    torsoC, hump,
+    col(ellipsoid(0.17, 0.13, 0.16, 0, 1.02, 0.25), leg),                         // hips
+    col(capsule([0, 1.33, -0.24], [0, 1.4, -0.31], 0.055), dark.getHex()),         // neck
+    ...legs,
+  ]);
+  const hc = new THREE.Color(helmet);
+  const head = mergeGeometries([
+    colorBy(ellipsoid(0.15, 0.155, 0.17, 0, 1.47, -0.36, 24, 18), (x, y, z) => {
+      // visor opening at the front, a contrast stripe over the top
+      const fz = z + 0.36, fy = y - 1.47;
+      if (fz < -0.08 && fy > -0.06 && fy < 0.06 && Math.abs(x) < 0.12) return 0x0b0d12;
+      if (Math.abs(x) < 0.03 && fy > 0) return isCop ? 0x1d3c8f : jacket;
+      return hc.getHex();
+    }),
+    col(ellipsoid(0.13, 0.07, 0.1, 0, 1.37, -0.42), hc.clone().multiplyScalar(0.8).getHex()),     // chin bar
+    col(rbox(0.12, 0.03, 0.08, 0.012, 0, 1.6, -0.26), isCop ? 0xffffff : 0x15161a),           // spoiler
+  ]);
+  const upper = mergeGeometries([col(capsule([0, 0, 0], [0, -0.28, 0], 0.058), jacket), col(ellipsoid(0.05, 0.03, 0.05, 0, -0.29, 0.02), white)]);
+  const fore = mergeGeometries([col(capsule([0, 0, 0], [0, -0.28, 0], 0.05), jacket), col(capsule([0, -0.27, 0], [0, -0.34, -0.01], 0.044), 0x141414)]);
+  return { body, head, upper, fore };
+}
+
+// ---------- weapons (hang along -y from the hand) ----------
+const WEAPON_GEOS = {
+  club: () => col(lathe([[0, 0.05], [0.028, 0.04], [0.03, -0.1], [0.05, -0.6], [0.052, -0.7], [0, -0.72]], 12), 0x7a4b25),
+  bat: () => col(lathe([[0, 0.06], [0.026, 0.06], [0.03, 0.04], [0.018, 0.0], [0.02, -0.3], [0.036, -0.6], [0.04, -0.8], [0.03, -0.84], [0, -0.845]], 16), 0xd2b07a),
+  pipe: () => mergeGeometries([col(tube([0, 0.05, 0], [0, -0.72, 0], 0.024, 0.024, 12), 0x8a9098), col(tube([0, -0.72, 0], [0, -0.8, 0], 0.034, 0.034, 12), 0x6a7078)]),
+  crowbar: () => mergeGeometries([col(tube([0, 0.05, 0], [0, -0.62, 0], 0.014, 0.014, 8), 0x2a2a2e), col(new THREE.TorusGeometry(0.06, 0.014, 6, 12, Math.PI).rotateY(Math.PI / 2).translate(0, -0.62, -0.06), 0x2a2a2e), col(tube([0, 0.05, 0], [0, 0.0, 0], 0.016, 0.016, 8), 0xb02020)]),
+  chain: () => mergeGeometries(Array.from({ length: 11 }, (_, k) => col(T(new THREE.TorusGeometry(0.032, 0.01, 5, 10).rotateY((k % 2) * Math.PI / 2), 0, -k * 0.066, 0), 0xc8ccd2))),
+  baton: () => mergeGeometries([col(tube([0, 0.06, 0], [0, -0.55, 0], 0.017, 0.017, 10), 0x111111), col(tube([0, -0.08, 0], [0, -0.08, -0.12], 0.014, 0.014, 8), 0x111111)]),
+};
+let weaponGeoCache = null;
+function weaponGeometries() {
+  if (!weaponGeoCache) {
+    weaponGeoCache = {};
+    for (const [k, fn] of Object.entries(WEAPON_GEOS)) { const g = fn(); g.userData.shared = true; weaponGeoCache[k] = g; }
+  }
+  return weaponGeoCache;
 }
 
 let blobTex = null;
@@ -92,76 +285,69 @@ function blobTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
-  g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  g.addColorStop(0, 'rgba(0,0,0,0.6)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
   blobTex = new THREE.CanvasTexture(c);
+  blobTex.userData.shared = true;
   return blobTex;
 }
 
-function riderGeometries(jacket, helmet, isCop) {
-  const pants = isCop ? 0x1b2440 : 0x22252b;
-  const boots = 0x111111;
-  const skinless = 0x1a1a1a;
-  const body = mergeGeometries([
-    col(limb([0, 0.99, 0.24], [0, 1.3, -0.18], 0.16, 0.19, 10), jacket),                      // torso
-    col(T(new THREE.SphereGeometry(0.18, 10, 8).scale(1.15, 0.8, 1), 0, 1.3, -0.18), jacket),   // shoulders
-    col(T(new THREE.SphereGeometry(0.17, 10, 8), 0, 1.0, 0.26), pants),                      // hips
-    col(limb([0.14, 0.98, 0.24], [0.2, 0.84, -0.22], 0.085, 0.075), pants),                  // thighs
-    col(limb([-0.14, 0.98, 0.24], [-0.2, 0.84, -0.22], 0.085, 0.075), pants),
-    col(limb([0.2, 0.84, -0.22], [0.19, 0.48, 0.12], 0.07, 0.06), pants),                    // shins
-    col(limb([-0.2, 0.84, -0.22], [-0.19, 0.48, 0.12], 0.07, 0.06), pants),
-    col(T(new THREE.BoxGeometry(0.1, 0.1, 0.24), 0.19, 0.45, 0.06), boots),
-    col(T(new THREE.BoxGeometry(0.1, 0.1, 0.24), -0.19, 0.45, 0.06), boots),
-    col(limb([0, 1.34, -0.24], [0, 1.42, -0.3], 0.06), skinless),                              // neck
-  ]);
-  const head = mergeGeometries([
-    col(T(new THREE.SphereGeometry(0.165, 14, 10), 0, 1.47, -0.36), helmet),
-    col(T(new THREE.SphereGeometry(0.168, 14, 8, Math.PI * 0.6, Math.PI * 0.8, Math.PI * 0.32, Math.PI * 0.26), 0, 1.47, -0.36), 0x111418),
-    col(T(new THREE.BoxGeometry(0.03, 0.05, 0.3), 0, 1.63, -0.34), isCop ? 0xffffff : 0xf0f0f0),
-  ]);
-  const upper = mergeGeometries([col(limb([0, 0, 0], [0, -0.3, 0], 0.065, 0.055), jacket), col(new THREE.SphereGeometry(0.07, 8, 6), jacket)]);
-  const fore = mergeGeometries([col(limb([0, 0, 0], [0, -0.3, 0], 0.055, 0.045), jacket), col(T(new THREE.SphereGeometry(0.055, 8, 6), 0, -0.32, 0), 0x111111)]);
-  return { body, head, upper, fore };
+// shared materials (never disposed per bike)
+let mats = null;
+function sharedMaterials(quality) {
+  if (mats && mats.quality === quality) return mats;
+  const hi = quality !== 'low';
+  mats = {
+    quality,
+    metal: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.32 }),
+    plastic: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.0, roughness: 0.45 }),
+    tyre: new THREE.MeshStandardMaterial({ color: 0x18181a, metalness: 0, roughness: 0.82 }),
+    rim: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.3 }),
+    seat: new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.75 }),
+    glass: hi ? new THREE.MeshPhysicalMaterial({ color: 0x3a4652, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.55, clearcoat: 1 })
+      : new THREE.MeshStandardMaterial({ color: 0x3a4652, roughness: 0.1, transparent: true, opacity: 0.6 }),
+    lights: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2.2, 2.2, 2.2) }),
+    weapon: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }),
+    rider: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.08 }),
+    helmet: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.08 })
+      : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.15 }),
+    blob: new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }),
+  };
+  for (const m of Object.values(mats)) if (m && m.isMaterial) m.userData.shared = true;
+  return mats;
 }
 
-const WEAPONS = {
-  club: () => col(limb([0, 0, 0], [0, -0.75, 0], 0.03, 0.05, 8), 0x7a4b25),
-  chain: () => mergeGeometries(Array.from({ length: 9 }, (_, k) => col(T(new THREE.TorusGeometry(0.035, 0.012, 4, 8).rotateY((k % 2) * Math.PI / 2), 0, -k * 0.075, 0), 0xb0b4ba))),
-  baton: () => col(limb([0, 0, 0], [0, -0.6, 0], 0.025, 0.025, 8), 0x111111),
-};
-
-export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetColor, quality = 'high', isCop = false }) {
+export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetColor, quality = 'high', isCop = false, number = 7 }) {
   const g = sharedGeometries();
+  const M = sharedMaterials(quality);
   const root = new THREE.Group();
   const lean = new THREE.Group();
   root.add(lean);
 
-  const paint = quality === 'high'
-    ? new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.12 })
-    : new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.3 });
-  const miscMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42 });
-  const glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  const screenMat = new THREE.MeshStandardMaterial({ color: 0x222a35, transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.5, side: THREE.DoubleSide });
-  const fairing = new THREE.Mesh(g.fairing, paint);
-  const misc = new THREE.Mesh(g.misc, miscMat);
-  const lights = new THREE.Mesh(g.lights, glow);
-  const screen = new THREE.Mesh(g.screen, screenMat);
-  // accent stripe
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.05, 0.9), new THREE.MeshStandardMaterial({ color: accent, roughness: 0.35 }));
-  stripe.position.set(0, 0.72, -0.35);
-  stripe.rotation.x = -0.32;
-  const wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 });
-  const front = new THREE.Mesh(g.wheel, wheelMat); front.position.set(0, WHEEL_R, -0.7);
-  const rear = new THREE.Mesh(g.wheel, wheelMat); rear.position.set(0, WHEEL_R, 0.72); rear.scale.set(1.25, 1.05, 1.05);
+  const livery = liveryTexture(color, accent, number, isCop);
+  const paint = quality !== 'low'
+    ? new THREE.MeshPhysicalMaterial({ map: livery, metalness: 0.25, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 })
+    : new THREE.MeshStandardMaterial({ map: livery, metalness: 0.3, roughness: 0.3 });
   const bike = new THREE.Group();
-  bike.add(fairing, misc, lights, screen, stripe, front, rear);
+  const meshes = [
+    new THREE.Mesh(g.body, paint), new THREE.Mesh(g.seat, M.seat), new THREE.Mesh(g.screen, M.glass),
+    new THREE.Mesh(g.metal, M.metal), new THREE.Mesh(g.plastic, M.plastic), new THREE.Mesh(g.lights, M.lights),
+  ];
+  bike.add(...meshes);
+  const rimCol = isCop ? 0x2a2c30 : new THREE.Color(accent).getHex() === 0xffffff ? 0x1a1a1c : accent;
+  const front = new THREE.Group(), rear = new THREE.Group();
+  front.add(new THREE.Mesh(g.tyreF, M.tyre), new THREE.Mesh(rimGeometry(rimCol), M.rim));
+  rear.add(new THREE.Mesh(g.tyreR, M.tyre), new THREE.Mesh(rimGeometry(rimCol), M.rim));
+  front.position.set(0, WHEEL_R, FRONT_Z);
+  rear.position.set(0, WHEEL_R, REAR_Z);
+  bike.add(front, rear);
   lean.add(bike);
 
   let copLights = null;
   if (isCop) {
     copLights = [0x2050ff, 0xff2030].map((c, k) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.06), new THREE.MeshBasicMaterial({ color: c, toneMapped: false }));
-      m.position.set(k ? 0.12 : -0.12, 1.12, 0.78);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(4), toneMapped: false }));
+      m.position.set(k ? 0.11 : -0.11, 0.9, -0.96);
       bike.add(m);
       return m;
     });
@@ -169,20 +355,18 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
 
   // rider
   const rg = riderGeometries(riderColor, helmetColor, isCop);
-  const riderMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.05 });
-  const helmetMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.2 });
   const rider = new THREE.Group();
-  const body = new THREE.Mesh(rg.body, riderMat);
-  const head = new THREE.Mesh(rg.head, helmetMat);
+  const body = new THREE.Mesh(rg.body, M.rider);
+  const head = new THREE.Mesh(rg.head, M.helmet);
   rider.add(body, head);
   const arms = {};
   for (const side of [-1, 1]) {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.2, 1.3, -0.18);
-    const upper = new THREE.Mesh(rg.upper, riderMat);
+    const upper = new THREE.Mesh(rg.upper, M.rider);
     const elbow = new THREE.Group();
     elbow.position.set(0, -0.3, 0);
-    const fore = new THREE.Mesh(rg.fore, riderMat);
+    const fore = new THREE.Mesh(rg.fore, M.rider);
     elbow.add(fore);
     shoulder.add(upper, elbow);
     rider.add(shoulder);
@@ -194,12 +378,12 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   lean.add(rider);
 
   // weapons (one per hand, shown when needed)
+  const wg = weaponGeometries();
   const weaponMeshes = {};
-  const wmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 });
-  for (const kind of Object.keys(WEAPONS)) {
+  for (const kind of Object.keys(wg)) {
     weaponMeshes[kind] = {};
     for (const side of [-1, 1]) {
-      const m = new THREE.Mesh(WEAPONS[kind](), wmat);
+      const m = new THREE.Mesh(wg[kind], M.weapon);
       m.rotation.x = 0.4;
       m.visible = false;
       arms[side].hand.add(m);
@@ -208,15 +392,14 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   // contact shadow
-  const blob = new THREE.Mesh(g.blob, new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }));
+  const blob = new THREE.Mesh(g.blob, M.blob);
   blob.position.y = 0.03;
   blob.renderOrder = 1;
   root.add(blob);
 
-  root.traverse((o) => { if (o.isMesh && o !== blob) { o.castShadow = true; } });
+  root.traverse((o) => { if (o.isMesh && o !== blob && o.material !== M.lights) o.castShadow = true; });
 
   const state = { wheelRot: 0, t: 0 };
-  // Pose arms for a riding crouch, hands on the bars.
   const ridePose = (side) => {
     const a = arms[side];
     a.shoulder.rotation.set(1.25, 0, side * 0.28);
@@ -226,20 +409,19 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
 
   function update(r, dt, { cockpit = false } = {}) {
     state.t += dt;
-    // wheels
     state.wheelRot -= (r.speed * dt) / WHEEL_R;
     front.rotation.x = rear.rotation.x = state.wheelRot;
-    // lean (roll) – positive lean = turning right → roll right (negative z rotation)
     const wob = r.wobble ? Math.sin(state.t * 30) * 0.03 * r.wobble : 0;
     lean.rotation.z = -r.lean + wob;
     lean.rotation.x = 0;
+    // steering: front wheel follows the lean a little
+    front.rotation.y = -r.lean * 0.15;
     root.rotation.order = 'YXZ';
 
-    // arms: punching
     for (const side of [-1, 1]) {
       const a = arms[side];
       if (r.punchSide === side && r.punchT > 0) {
-        const p = 1 - r.punchT / 0.38; // 0..1
+        const p = 1 - r.punchT / 0.38;
         const ext = p < 0.3 ? p / 0.3 : 1 - (p - 0.3) / 0.7;
         const e = Math.sin(Math.min(1, ext) * Math.PI / 2);
         a.shoulder.rotation.set(1.25 - e * 1.0, 0, side * (0.28 + e * 1.2));
@@ -251,10 +433,8 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
         weaponMeshes[k][side].visible = k === kind && side === holdSide;
       }
     }
-    // hit reaction
     rider.rotation.z = r.hitFlash > 0 ? Math.sin(r.hitFlash * 30) * 0.12 : 0;
 
-    // crash animation
     if (r.state === 'crash') {
       const t = r.crashT;
       const side = r.crashSide || 1;
@@ -266,10 +446,9 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
         rider.rotation.set(-Math.min(t, 1.1) * 7, 0, side * Math.min(t, 1.1) * 3);
       } else {
         const k = (t - (CRASH_TIME - 0.7)) / 0.7;
-        const fly = 1.1;
-        const sx = side * fly * 1.6, sz = -fly * Math.min(14, (r.crashSpeed || 10) * 0.35);
+        const sx = side * 1.1 * 1.6, sz = -1.1 * Math.min(14, (r.crashSpeed || 10) * 0.35);
         rider.position.set(sx * (1 - k), Math.abs(Math.sin(k * Math.PI * 3)) * 0.15, sz * (1 - k));
-        rider.rotation.set(0, Math.PI * (1 - k) * 0, 0);
+        rider.rotation.set(0, 0, 0);
         lean.rotation.z = -side * 1.45 * (1 - k);
       }
     } else {
@@ -284,7 +463,10 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   function dispose() {
-    root.traverse((o) => { if (o.isMesh) { if (o.geometry !== g.fairing && o.geometry !== g.misc && o.geometry !== g.lights && o.geometry !== g.screen && o.geometry !== g.wheel && o.geometry !== g.blob) o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); } });
+    body.geometry.dispose(); head.geometry.dispose();
+    for (const s of [-1, 1]) arms[s].shoulder.traverse((o) => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });
+    paint.dispose();
+    if (copLights) copLights.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
   }
   return { root, update, dispose, rider, bike };
 }

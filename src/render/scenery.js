@@ -4,7 +4,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange, pick } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { VERGE } from './road.js';
-import { signTexture, bannerTexture, windowTexture } from './textures.js';
+import { signTexture, bannerTexture, wallTexture, roofTexture } from './textures.js';
+import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
 
@@ -34,71 +35,14 @@ function jitter(geo, amt, seed) {
   return geo;
 }
 
-// --- Prototype models (unit size, origin at the ground) ---
-export function treeGeometry(kind) {
-  const parts = [];
-  const trunk = 0x6b4a2f;
-  switch (kind) {
-    case 'oak': {
-      parts.push(paint(at(new THREE.CylinderGeometry(0.25, 0.4, 3, 6), 0, 1.5, 0), trunk));
-      const greens = [0x3f7a2a, 0x4d8a30, 0x5a9636];
-      [[0, 4.2, 0, 2.4], [1.2, 3.6, 0.4, 1.7], [-1.1, 3.7, -0.3, 1.8], [0.2, 5.2, -0.4, 1.6]].forEach(([x, y, z, r], k) =>
-        parts.push(paint(jitter(at(new THREE.IcosahedronGeometry(r, 1), x, y, z), 0.5, k + 1), greens[k % 3])));
-      break;
-    }
-    case 'poplar': {
-      parts.push(paint(at(new THREE.CylinderGeometry(0.18, 0.3, 2, 6), 0, 1, 0), trunk));
-      parts.push(paint(jitter(at(new THREE.IcosahedronGeometry(1, 1), 0, 5.5, 0, 1.3, 4.5, 1.3), 0.3, 4), 0x4a8030));
-      break;
-    }
-    case 'pine': case 'fir': {
-      parts.push(paint(at(new THREE.CylinderGeometry(0.2, 0.35, 2.5, 6), 0, 1.25, 0), 0x5a3d26));
-      const col = kind === 'fir' ? 0x2c5a2e : 0x355f2a;
-      for (let k = 0; k < 4; k++) parts.push(paint(at(new THREE.ConeGeometry(2.6 - k * 0.55, 3.2, 8), 0, 2.6 + k * 1.75, 0), k % 2 ? col : 0x2f5525));
-      break;
-    }
-    case 'palm': {
-      for (let k = 0; k < 6; k++) parts.push(paint(at(new THREE.CylinderGeometry(0.2, 0.26, 1.35, 6), k * 0.12, 0.65 + k * 1.3, 0, 1, 1, 1, 0, -0.06 * k), k % 2 ? 0x8a6a45 : 0x7a5c3a));
-      for (let k = 0; k < 7; k++) {
-        const g = at(new THREE.ConeGeometry(0.45, 4, 4), 0, 2, 0, 1, 1, 0.25);
-        g.rotateZ(1.9); g.rotateY((k / 7) * Math.PI * 2); g.translate(0.7, 8.2, 0);
-        parts.push(paint(g, k % 2 ? 0x3d8a35 : 0x4e9c3c));
-      }
-      break;
-    }
-    case 'cactus': {
-      const c = 0x4f7d3a;
-      parts.push(paint(at(new THREE.CylinderGeometry(0.42, 0.48, 5, 8), 0, 2.5, 0), c));
-      parts.push(paint(at(new THREE.SphereGeometry(0.42, 8, 6), 0, 5, 0), c));
-      parts.push(paint(at(new THREE.CylinderGeometry(0.28, 0.28, 1.4, 8), 0.9, 2.2, 0, 1, 1, 1, 0, Math.PI / 2), c));
-      parts.push(paint(at(new THREE.CylinderGeometry(0.28, 0.3, 2.0, 8), 1.55, 3.0, 0), c));
-      parts.push(paint(at(new THREE.CylinderGeometry(0.26, 0.26, 1.1, 8), -0.75, 2.9, 0, 1, 1, 1, 0, Math.PI / 2), c));
-      parts.push(paint(at(new THREE.CylinderGeometry(0.26, 0.28, 1.6, 8), -1.25, 3.6, 0), c));
-      break;
-    }
-    case 'bush': {
-      parts.push(paint(jitter(at(new THREE.IcosahedronGeometry(1.3, 1), 0, 0.9, 0, 1.2, 0.85, 1.1), 0.35, 9), 0x4a7f2c));
-      parts.push(paint(jitter(at(new THREE.IcosahedronGeometry(0.9, 1), 0.9, 0.7, 0.3), 0.3, 10), 0x568f34));
-      break;
-    }
-    case 'shrub': {
-      parts.push(paint(jitter(at(new THREE.IcosahedronGeometry(0.9, 1), 0, 0.55, 0, 1.2, 0.7, 1.2), 0.4, 11), 0x8a8a4a));
-      break;
-    }
-    case 'rock': default: {
-      parts.push(paint(jitter(at(new THREE.DodecahedronGeometry(1.4, 0), 0, 0.6, 0, 1.3, 0.8, 1), 0.6, 12), 0x8f7d6a));
-      break;
-    }
-  }
-  return mergeGeometries(parts);
-}
-
 function houseGeometries() {
   const body = new THREE.BoxGeometry(8, 4.5, 6); body.translate(0, 2.25, 0);
   const roofShape = new THREE.Shape(); roofShape.moveTo(-4.6, 0); roofShape.lineTo(0, 3); roofShape.lineTo(4.6, 0); roofShape.lineTo(-4.6, 0);
   const roof = new THREE.ExtrudeGeometry(roofShape, { depth: 6.8, bevelEnabled: false }); roof.translate(0, 4.5, -3.4);
   const chimney = new THREE.BoxGeometry(0.7, 2, 0.7); chimney.translate(2, 6.6, 1);
-  return { body, roof: mergeGeometries([roof.toNonIndexed(), chimney.toNonIndexed()].map((g) => { g.deleteAttribute('uv'); return g; })) };
+  const uv = roof.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 3, uv.getY(i) / 3);
+  return { body, roof: mergeGeometries([roof.toNonIndexed(), chimney.toNonIndexed()]) };
 }
 
 export function buildScenery(track, theme, terrain, roadside, renderer, quality, finishS = track.length) {
@@ -112,9 +56,9 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   const castTrees = quality !== 'low';
 
   // ---------- trees / rocks ----------
+  setRockTheme(theme);
   const kinds = [...new Set(theme.trees)];
-  const protos = Object.fromEntries(kinds.map((k) => [k, treeGeometry(k)]));
-  const treeMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const protos = Object.fromEntries(kinds.map((k) => [k, treePrototype(k, renderer, quality)]));
   const buckets = {};
   const place = (kind, s, lat, scale, rot, tint) => {
     const b = Math.floor(s / BLOCK);
@@ -138,7 +82,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
     }
   }
   // extra rocks
-  if (theme.rocks > 0 && !kinds.includes('rock')) protos.rock = treeGeometry('rock');
+  if (theme.rocks > 0 && !kinds.includes('rock')) protos.rock = treePrototype('rock', renderer, quality);
   for (let s = 30; s < track.length; s += 40) {
     if (rng() > theme.rocks) continue;
     const side = rng() < 0.5 ? -1 : 1;
@@ -150,28 +94,30 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   const col = new THREE.Color();
   for (const key in buckets) {
     const { kind, items } = buckets[key];
-    const mesh = new THREE.InstancedMesh(protos[kind], treeMat, items.length);
-    items.forEach((it, k) => {
-      track.toWorld(it.s, it.lat, w);
-      const y = terrain.height(it.s, it.lat);
-      e.set(0, it.rot, 0); q.setFromEuler(e);
-      sc.setScalar(it.scale); pos.set(w.x, y - 0.15, w.z);
-      m4.compose(pos, q, sc);
-      mesh.setMatrixAt(k, m4);
-      mesh.setColorAt(k, col.setScalar(it.tint));
-    });
-    mesh.computeBoundingSphere();
-    mesh.castShadow = castTrees;
-    mesh.receiveShadow = false;
-    group.add(mesh);
+    for (const part of protos[kind]) {
+      const mesh = new THREE.InstancedMesh(part.geometry, part.material, items.length);
+      items.forEach((it, k) => {
+        track.toWorld(it.s, it.lat, w);
+        const y = terrain.height(it.s, it.lat);
+        e.set(0, it.rot, 0); q.setFromEuler(e);
+        sc.setScalar(it.scale); pos.set(w.x, y - 0.15, w.z);
+        if (kind === 'rock') sc.set(it.scale, it.scale * (0.6 + (it.rot % 1) * 0.5), it.scale * (0.8 + ((it.rot * 7) % 1) * 0.4));
+        m4.compose(pos, q, sc);
+        mesh.setMatrixAt(k, m4);
+        if (part.tint) mesh.setColorAt(k, col.setRGB(it.tint * (0.92 + ((it.rot * 3) % 1) * 0.1), it.tint, it.tint * (0.9 + ((it.rot * 5) % 1) * 0.15)));
+      });
+      mesh.computeBoundingSphere();
+      mesh.castShadow = castTrees;
+      mesh.receiveShadow = kind === 'rock';
+      group.add(mesh);
+    }
   }
 
   // ---------- houses ----------
   if (theme.houses > 0) {
     const { body, roof } = houseGeometries();
-    const wallMat = new THREE.MeshLambertMaterial({ map: windowTexture(renderer) });
-    wallMat.map.repeat.set(2, 1);
-    const roofMat = new THREE.MeshLambertMaterial({ flatShading: true });
+    const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture(renderer), roughness: 0.9 });
+    const roofMat = new THREE.MeshStandardMaterial({ map: roofTexture(renderer), roughness: 0.8, flatShading: true });
     const items = [];
     for (let s = 120; s < track.length - 100; s += randRange(rng, 90, 260)) {
       if (rng() > theme.houses) continue;
@@ -370,5 +316,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   gantry(34, 'ROAD RAGE', '#c81d25');
   gantry(finishS, 'ZIEL', '#1d5fc8');
 
-  return { group };
+  const grass = buildGrass(track, terrain, theme, quality, hw, VERGE);
+  if (grass) group.add(grass.group);
+  return { group, update(playerS) { if (grass) grass.update(playerS); } };
 }

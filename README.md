@@ -2,7 +2,8 @@
 
 Motorrad-Kampfrennen im Browser – 3D-Grafik mit Three.js, läuft auf iPhone, Android und PC.
 
-- 8 Fahrer pro Rennen, Schläge nach links/rechts, Knüppel und Ketten erbeuten
+- 8 Fahrer pro Rennen, Schläge nach links/rechts
+- Waffen: Knüppel, Kette, Baseballschläger, Eisenrohr, Brecheisen, Polizei-Schlagstock. Durch K.O. oder Entreißen erbeuten
 - Gegenverkehr, Leitplanken, Polizei ab Level 2
 - 5 Strecken (Grünland, Küste, Canyon, Waldpass, Abendroute) × 5 Level
 - Preisgeld, Garage mit 6 Motorrädern, Reparaturen, Speicherstand im Browser

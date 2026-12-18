@@ -30,6 +30,7 @@ function effectiveQuality() {
   return q && q !== 'auto' ? q : device.quality;
 }
 let gfxQuality = effectiveQuality();
+device.fixedRes = params.has('fixedres');
 let gfx = createRenderer(canvas, { ...device, quality: gfxQuality });
 const input = createInput(device, uiRoot, () => save.settings);
 const audio = createAudio();
@@ -320,5 +321,5 @@ startDemo();
 showTitle();
 document.getElementById('boot').classList.add('done');
 setTimeout(() => document.getElementById('boot').remove(), 600);
-window.__game = { get race() { return race; }, get mode() { return mode; }, startRace, device };
+window.__game = { get race() { return race; }, get mode() { return mode; }, get gfx() { return gfx; }, startRace, device };
 requestAnimationFrame(frame);

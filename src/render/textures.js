@@ -1,6 +1,7 @@
 // Procedural canvas textures (no image files needed).
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng.js';
+import { fbmField, ridgeField, normalMapFromHeight, blurField, whiteField } from './proc.js';
 
 function canvas(w, h) {
   const c = document.createElement('canvas');
@@ -26,85 +27,370 @@ function speckle(ctx, w, h, n, rng, colors, sizeMax = 2) {
   }
 }
 
-// Road surface: 15 m wide (u 0..1), 12 m long per repeat (v).
+const cache = new Map();
+const cached = (key, fn) => { if (!cache.has(key)) { const v = fn(); markShared(v); cache.set(key, v); } return cache.get(key); };
+function markShared(v) {
+  if (v && v.isTexture) v.userData.shared = true;
+  else if (v && typeof v === 'object') Object.values(v).forEach((t) => t && t.isTexture && (t.userData.shared = true));
+}
+function dataCanvas(w, h, fill) {
+  const [c, ctx] = canvas(w, h);
+  const img = ctx.createImageData(w, h);
+  fill(img.data);
+  ctx.putImageData(img, 0, 0);
+  return [c, ctx];
+}
+const hex = (c) => { const v = typeof c === 'number' ? c : parseInt(String(c).slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const sstep = (a, b, t) => { const x = clamp01((t - a) / (b - a)); return x * x * (3 - 2 * x); };
+
+// Road surface: 15 m wide (u 0..1), 12 m long per repeat (v). Returns { map, normalMap, roughnessMap }.
 // Lanes: oncoming 2 | yellow double centre | 2 same direction. White edge lines, dashed lane lines.
-export function asphaltTexture(renderer, halfWidth = 7.5) {
-  const W = 1024, H = 1024;
-  const [c, ctx] = canvas(W, H);
-  const rng = mulberry32(99);
-  const pxPerM = W / (halfWidth * 2);
-  ctx.fillStyle = '#5a5b62';
-  ctx.fillRect(0, 0, W, H);
-  speckle(ctx, W, H, 90000, rng, ['#4f5057', '#64656c', '#57585e', '#6c6d74', '#4a4b51'], 1.3);
-  // subtle tyre-worn tracks in every lane
-  const lanes = [-5.6, -1.9, 1.9, 5.6];
-  for (const lx of lanes) {
-    for (const off of [-0.6, 0.6]) {
-      const x = (lx + off + halfWidth) * pxPerM;
-      const g = ctx.createLinearGradient(x - 18, 0, x + 18, 0);
-      g.addColorStop(0, 'rgba(30,30,34,0)'); g.addColorStop(0.5, 'rgba(30,30,34,0.22)'); g.addColorStop(1, 'rgba(30,30,34,0)');
-      ctx.fillStyle = g; ctx.fillRect(x - 18, 0, 36, H);
+export function asphaltTexture(renderer, halfWidth = 7.5, S = 1024) {
+  return cached('asphalt' + halfWidth + ':' + S, () => {
+    const grain = blurField(whiteField(S, 11), S, 1);
+    const fine = whiteField(S, 12);
+    const macro = fbmField(S, 4, 6, 13);
+    const patch = fbmField(S, 2, 4, 14);
+    const crack = ridgeField(S, 6, 5, 15);
+    const wear = fbmField(S, 16, 4, 16);
+    const W = halfWidth * 2, pxPerM = S / W, pyPerM = S / 12;
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    // paint coverage (0..1) and colour at a pixel
+    const lineCov = (lat, c, w) => clamp01((w / 2 - Math.abs(lat - c)) * pxPerM + 0.5);
+    const [c1] = dataCanvas(S, S, (d) => {
+      for (let y = 0; y < S; y++) {
+        const along = y / pyPerM;
+        for (let x = 0; x < S; x++) {
+          const i = y * S + x;
+          const lat = x / pxPerM - halfWidth;
+          // lane wheel tracks: polished lighter, centre oil streak darker
+          const lanePos = ((lat + 7.5) % 3.75 + 3.75) % 3.75 - 1.875;
+          const track = Math.exp(-((Math.abs(lanePos) - 0.62) ** 2) / 0.05);
+          const oil = Math.exp(-(lanePos ** 2) / 0.04) * 0.6;
+          const stone = fine[i] > 0.992 ? 1 : 0;
+          let v = 0.30 + (grain[i] - 0.5) * 0.30 + (macro[i] - 0.5) * 0.09 + track * 0.035 - oil * 0.035 + stone * 0.16;
+          // darker repaired patches
+          const pt = sstep(0.68, 0.72, patch[i]);
+          v = v * (1 - pt * 0.28);
+          // cracks
+          const ck = crack[i] > 0.975 && macro[i] > 0.58 && pt < 0.5 ? (crack[i] - 0.975) / 0.025 : 0;
+          v -= ck * 0.09;
+          let r = v, g = v, b = v * 1.035;
+          // markings
+          let paint = 0, yellow = 0;
+          const edge = halfWidth - 0.32;
+          paint = Math.max(lineCov(lat, -edge, 0.15), lineCov(lat, edge, 0.15));
+          const yl = Math.max(lineCov(lat, -0.13, 0.11), lineCov(lat, 0.13, 0.11));
+          const dashOn = along % 12 > 1.2 && along % 12 < 4.2 ? 1 : 0;
+          paint = Math.max(paint, Math.max(lineCov(lat, -halfWidth / 2, 0.13), lineCov(lat, halfWidth / 2, 0.13)) * dashOn);
+          yellow = yl;
+          const worn = sstep(0.25, 0.55, wear[i] * 0.7 + grain[i] * 0.5) * (0.75 + 0.25 * macro[i]);
+          paint *= worn; yellow *= worn;
+          r = r * (1 - paint) + 0.86 * paint; g = g * (1 - paint) + 0.86 * paint; b = b * (1 - paint) + 0.84 * paint;
+          r = r * (1 - yellow) + 0.88 * yellow; g = g * (1 - yellow) + 0.66 * yellow; b = b * (1 - yellow) + 0.12 * yellow;
+          const k = i * 4;
+          d[k] = r * 255; d[k + 1] = g * 255; d[k + 2] = b * 255; d[k + 3] = 255;
+          height[i] = grain[i] * 0.9 + stone * 0.8 - ck * 1.5 + Math.max(paint, yellow) * 0.6 - pt * 0.2;
+          rough[i] = 0.93 - track * 0.12 - Math.max(paint, yellow) * 0.25 - pt * 0.04 + (fine[i] - 0.5) * 0.06;
+        }
+      }
+    });
+    const map = finish(c1, renderer);
+    const nrm = normalMapFromHeight(height, S, S, 1.6);
+    const [c2] = dataCanvas(S, S, (d) => d.set(nrm));
+    const normalMap = finish(c2, renderer, { srgb: false });
+    const [c3] = dataCanvas(S, S, (d) => { for (let i = 0; i < S * S; i++) { const v = clamp01(rough[i]) * 255; d[i * 4] = v; d[i * 4 + 1] = v; d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } });
+    const roughnessMap = finish(c3, renderer, { srgb: false });
+    return { map, normalMap, roughnessMap };
+  });
+}
+
+// Generic tileable ground material (albedo + normal) from a palette and a recipe.
+function groundSet(renderer, key, S, recipe) {
+  return cached(key, () => {
+    const height = new Float32Array(S * S);
+    const [c1] = dataCanvas(S, S, (d) => recipe(d, height));
+    const nrm = normalMapFromHeight(height, S, S, recipe.strength || 2.5);
+    const [c2] = dataCanvas(S, S, (d) => d.set(nrm));
+    return { map: finish(c1, renderer), normalMap: finish(c2, renderer, { srgb: false }) };
+  });
+}
+
+// Grass (or sand for desert themes); 4 m per repeat.
+export function grassTexture(renderer, theme) {
+  const sandy = !!theme.mesas;
+  const S = 512;
+  const pal = theme.grass.map(hex);
+  return groundSet(renderer, 'grass' + theme.grass.join(), S, (d, h) => {
+    const clump = fbmField(S, 16, 4, 21);
+    const blades = blurField(whiteField(S, 22), S, 1);
+    const fine = whiteField(S, 23);
+    const big = fbmField(S, 4, 4, 24);
+    const dry = fbmField(S, 8, 3, 25);
+    for (let i = 0; i < S * S; i++) {
+      let r, g, b, hh;
+      if (sandy) {
+        const y = Math.floor(i / S), x = i % S;
+        const rip = Math.sin((y + big[i] * 60) * 0.25) * 0.5 + 0.5;
+        const t = big[i] * 0.6 + fine[i] * 0.4;
+        const c0 = pal[0], c1 = pal[1];
+        const m = clamp01(t);
+        r = c0[0] + (c1[0] - c0[0]) * m; g = c0[1] + (c1[1] - c0[1]) * m; b = c0[2] + (c1[2] - c0[2]) * m;
+        const sh = 0.88 + rip * 0.08 + (fine[i] - 0.5) * 0.12 + (fine[i] > 0.985 ? -0.25 : 0);
+        r *= sh; g *= sh; b *= sh;
+        hh = rip * 0.5 + fine[i] * 0.4;
+      } else {
+        const t = clamp01(clump[i] * 1.3 - 0.15);
+        const a = pal[2], bb = pal[0], c = pal[1];
+        const m = t < 0.5 ? t * 2 : (t - 0.5) * 2;
+        const from = t < 0.5 ? a : bb, to = t < 0.5 ? bb : c;
+        r = from[0] + (to[0] - from[0]) * m; g = from[1] + (to[1] - from[1]) * m; b = from[2] + (to[2] - from[2]) * m;
+        // individual blades: bright tips, dark gaps between clumps
+        const bl = blades[i];
+        const sh = 0.62 + bl * 0.75 + (fine[i] - 0.5) * 0.25;
+        r *= sh; g *= sh; b *= sh;
+        // dry yellowish patches
+        const dr = sstep(0.62, 0.8, dry[i]) * 0.45;
+        r += (200 - r) * dr * 0.5; g += (180 - g) * dr * 0.35; b += (90 - b) * dr * 0.3;
+        // soil showing through
+        const soil = sstep(0.32, 0.22, clump[i] + (bl - 0.5) * 0.25) * 0.8;
+        r += (82 - r) * soil; g += (66 - g) * soil; b += (44 - b) * soil;
+        hh = bl * 0.8 + clump[i] * 0.6 - soil * 0.4;
+      }
+      d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255;
+      h[i] = hh;
     }
-  }
-  // cracks / patches
-  for (let i = 0; i < 14; i++) {
-    ctx.strokeStyle = `rgba(35,35,40,${0.25 + rng() * 0.3})`;
-    ctx.lineWidth = 1 + rng() * 1.5;
-    ctx.beginPath();
-    let x = rng() * W, y = rng() * H;
-    ctx.moveTo(x, y);
-    for (let k = 0; k < 6; k++) { x += (rng() - 0.5) * 50; y += rng() * 30; ctx.lineTo(x, y); }
-    ctx.stroke();
-  }
-  const lineW = 0.14 * pxPerM;
-  const paint = (x, y, w, h, color) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
-    // worn paint
-    ctx.fillStyle = 'rgba(90,91,98,0.35)';
-    for (let i = 0; i < (w * h) / 40; i++) ctx.fillRect(x + rng() * w, y + rng() * h, 1.5, 1.5);
-  };
-  // edge lines
-  paint(0.25 * pxPerM, 0, lineW, H, '#f2f2ee');
-  paint(W - 0.25 * pxPerM - lineW, 0, lineW, H, '#f2f2ee');
-  // yellow double centre line
-  const cx = W / 2;
-  paint(cx - lineW * 1.6, 0, lineW, H, '#f3c62b');
-  paint(cx + lineW * 0.6, 0, lineW, H, '#f3c62b');
-  // dashed lane lines: 3 m dash, 9 m gap → one dash per 12 m texture repeat
-  const dash = (3 / 12) * H;
-  for (const lx of [-3.75, 3.75]) {
-    const x = (lx + halfWidth) * pxPerM - lineW / 2;
-    paint(x, H * 0.1, lineW, dash, '#f2f2ee');
-  }
-  return finish(c, renderer);
+  });
 }
 
-export function grassTexture(renderer, base = '#6a9a3a', seed = 5) {
-  const S = 256;
-  const [c, ctx] = canvas(S, S);
-  const rng = mulberry32(seed);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, S, S);
-  // grey-scale detail; tinted by vertex colours
-  speckle(ctx, S, S, 9000, rng, ['#e8e8e8', '#d6d6d6', '#f4f4f4', '#c8c8c8', '#ffffff', '#bdbdbd'], 2.5);
-  for (let i = 0; i < 400; i++) {
-    ctx.strokeStyle = rng() < 0.5 ? 'rgba(255,255,255,0.5)' : 'rgba(160,160,160,0.35)';
-    ctx.lineWidth = 1;
-    const x = rng() * S, y = rng() * S;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rng() - 0.5) * 3, y - 3 - rng() * 4); ctx.stroke();
-  }
-  return finish(c, renderer);
+// Dry dirt / gravel path, 3 m per repeat.
+export function dirtTexture(renderer, theme) {
+  const S = 512;
+  const base = hex(theme.verge);
+  return groundSet(renderer, 'dirt' + theme.verge, S, (d, h) => {
+    const n = fbmField(S, 8, 5, 31);
+    const pebbles = blurField(whiteField(S, 32), S, 2);
+    const fine = whiteField(S, 33);
+    for (let i = 0; i < S * S; i++) {
+      const peb = sstep(0.56, 0.6, pebbles[i]);
+      const sh = 0.7 + n[i] * 0.45 + (fine[i] - 0.5) * 0.18 + peb * 0.22;
+      d[i * 4] = base[0] * sh; d[i * 4 + 1] = base[1] * sh; d[i * 4 + 2] = base[2] * sh * 0.97; d[i * 4 + 3] = 255;
+      h[i] = n[i] * 0.6 + peb * 0.9 + fine[i] * 0.15;
+    }
+  });
 }
 
-export function gravelTexture(renderer) {
-  const S = 256;
-  const [c, ctx] = canvas(S, S);
-  const rng = mulberry32(17);
-  ctx.fillStyle = '#d8d8d8';
-  ctx.fillRect(0, 0, S, S);
-  speckle(ctx, S, S, 12000, rng, ['#bbbbbb', '#eeeeee', '#a8a8a8', '#cfcfcf', '#999999'], 3);
-  return finish(c, renderer);
+// Rock face, 6 m per repeat.
+export function rockTexture(renderer, theme) {
+  const S = 512;
+  const base = theme.mesas ? [168, 96, 62] : theme.id === 'coast' ? [150, 140, 125] : [128, 124, 116];
+  return groundSet(renderer, 'rock' + base.join(), S, (d, h) => {
+    const n = fbmField(S, 4, 6, 41);
+    const ridge = ridgeField(S, 8, 5, 42);
+    const fine = whiteField(S, 43);
+    const strata = fbmField(S, 2, 3, 44);
+    for (let i = 0; i < S * S; i++) {
+      const y = Math.floor(i / S);
+      const band = theme.mesas ? Math.sin(y * 0.09 + strata[i] * 8) * 0.12 : 0;
+      const crack = ridge[i] > 0.93 ? (ridge[i] - 0.93) * 6 : 0;
+      const sh = 0.55 + n[i] * 0.6 + band + (fine[i] - 0.5) * 0.14 - crack;
+      d[i * 4] = base[0] * sh; d[i * 4 + 1] = base[1] * sh; d[i * 4 + 2] = base[2] * sh; d[i * 4 + 3] = 255;
+      h[i] = n[i] * 1.2 + ridge[i] * 0.5 - crack * 2 + fine[i] * 0.1;
+    }
+  });
+}
+
+export function gravelTexture(renderer, theme) { return dirtTexture(renderer, theme); }
+
+// Bark: vertical streaks. 1 repeat ≈ 1 m around, 2 m tall.
+export function barkTexture(renderer, kind = 'oak') {
+  const pal = kind === 'palm' ? [138, 112, 82] : kind === 'pine' ? [96, 66, 48] : kind === 'birch' ? [210, 205, 195] : [92, 74, 58];
+  return groundSet(renderer, 'bark' + kind, 256, (d, h) => {
+    const S = 256;
+    const n = fbmField(S, 8, 5, 51);
+    const fine = whiteField(S, 52);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      // stretch vertically by sampling a compressed row
+      const j = ((Math.floor(y / 8) * 8) % S) * S + x;
+      const streak = n[j] * 0.7 + n[i] * 0.3;
+      const ring = kind === 'palm' ? (Math.sin(y * 0.4) * 0.5 + 0.5) * 0.25 : 0;
+      const sh = 0.55 + streak * 0.7 + (fine[i] - 0.5) * 0.15 - ring;
+      d[i * 4] = pal[0] * sh; d[i * 4 + 1] = pal[1] * sh; d[i * 4 + 2] = pal[2] * sh; d[i * 4 + 3] = 255;
+      h[i] = streak - ring;
+    }
+  });
+}
+
+// Foliage cards with alpha (leaf clusters, needle sprays, palm fronds, grass blades). Neutral-bright colours, tinted per tree.
+export function foliageTexture(renderer, kind = 'broad') {
+  return cached('foliage' + kind, () => {
+    const S = kind === 'grass' ? 256 : 512;  // grass: 256×128
+    const [c, ctx] = canvas(S, kind === 'grass' ? 128 : S);
+    const rng = mulberry32(61 + kind.length);
+    const H = c.height;
+    const leafCol = (l) => `hsl(${95 + rng() * 25}, ${45 + rng() * 25}%, ${l}%)`;
+    if (kind === 'broad' || kind === 'dry') {
+      const dry = kind === 'dry';
+      // dense dark core so crowns read as solid masses, ragged leafy rim
+      const core = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.3);
+      core.addColorStop(0, dry ? 'rgba(70,64,40,1)' : 'rgba(22,40,14,1)'); core.addColorStop(0.8, dry ? 'rgba(70,64,40,0.8)' : 'rgba(22,40,14,0.85)'); core.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = core; ctx.fillRect(0, 0, S, S);
+      ctx.strokeStyle = '#3a2c1e'; ctx.lineWidth = 3;
+      for (let k = 0; k < 6; k++) {
+        ctx.beginPath(); ctx.moveTo(S / 2, S * 0.92);
+        const a = -Math.PI / 2 + (rng() - 0.5) * 2.4;
+        ctx.quadraticCurveTo(S / 2 + Math.cos(a) * S * 0.15, S * 0.7, S / 2 + Math.cos(a) * S * 0.38, S / 2 + Math.sin(a) * S * 0.38);
+        ctx.stroke();
+      }
+      const n = dry ? 2200 : 3200;
+      // a few sub-clusters → irregular outline
+      const subs = Array.from({ length: 7 }, (_, k) => { const a = (k / 7) * Math.PI * 2 + rng(); const d = k === 0 ? 0 : S * (0.16 + rng() * 0.1); return [S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, S * (0.13 + rng() * 0.08)]; });
+      for (let k = 0; k < n; k++) {
+        const [sx, sy, sr] = subs[k % subs.length];
+        const r = Math.pow(rng(), 0.6) * sr, a = rng() * Math.PI * 2;
+        const x = sx + Math.cos(a) * r, y = sy + Math.sin(a) * r;
+        if (Math.hypot(x - S / 2, y - S / 2) > S * 0.48) continue;
+        const edge = Math.hypot(x - S / 2, y - S / 2) / (S * 0.47);
+        const light = (dry ? 26 : 13) + (1 - y / S) * 16 + rng() * 12 + edge * 7;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(rng() * Math.PI * 2);
+        const L = (dry ? 5 : 7) + rng() * 6;
+        ctx.fillStyle = dry ? `hsl(${50 + rng() * 25}, ${22 + rng() * 15}%, ${light}%)` : `hsl(${88 + rng() * 26}, ${38 + rng() * 22}%, ${light}%)`;
+        ctx.beginPath(); ctx.ellipse(0, 0, L, L * 0.48, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    } else if (kind === 'needle') {
+      // a dense spray: several twigs, each a dark tapered mass covered in needles
+      for (let br = 0; br < 6; br++) {
+        const y0 = S * (0.14 + br * 0.14), x0 = S * 0.04, x1 = S * (0.96 - Math.abs(br - 2.5) * 0.07);
+        const yAt = (t) => y0 + 22 * t * t - 34 * t * (1 - t);
+        ctx.fillStyle = 'rgba(14,30,14,0.95)';
+        ctx.beginPath(); ctx.moveTo(x0, yAt(0) - 4);
+        for (let t = 0; t <= 1.001; t += 0.1) ctx.lineTo(x0 + (x1 - x0) * t, yAt(t) - 26 * (1 - t * 0.7));
+        for (let t = 1; t >= -0.001; t -= 0.1) ctx.lineTo(x0 + (x1 - x0) * t, yAt(t) + 26 * (1 - t * 0.7));
+        ctx.fill();
+        for (let k = 0; k < 700; k++) {
+          const t = rng();
+          const x = x0 + (x1 - x0) * t, y = yAt(t);
+          const a = (rng() < 0.5 ? -1 : 1) * (0.6 + rng() * 0.8);
+          const L = (16 + rng() * 22) * (1 - t * 0.5);
+          ctx.strokeStyle = `hsl(${105 + rng() * 30}, ${32 + rng() * 22}%, ${12 + rng() * 18 + (1 - br / 6) * 8}%)`;
+          ctx.lineWidth = 2.5 + rng() * 1.5;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + L * 0.55, y + Math.sin(a) * L); ctx.stroke();
+        }
+      }
+    } else if (kind === 'palm') {
+      ctx.strokeStyle = '#6a6a3a'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(S * 0.02, S / 2); ctx.quadraticCurveTo(S / 2, S * 0.42, S * 0.98, S * 0.55); ctx.stroke();
+      for (let k = 0; k < 70; k++) {
+        const t = k / 70;
+        const x = S * 0.04 + t * S * 0.92, y = S / 2 - Math.sin(t * Math.PI) * S * 0.06 + t * S * 0.05;
+        const L = S * 0.36 * Math.sin(Math.min(1, t * 1.4 + 0.15) * Math.PI) + 10;
+        for (const sd of [-1, 1]) {
+          ctx.strokeStyle = `hsl(${80 + rng() * 25}, ${42 + rng() * 15}%, ${26 + rng() * 18}%)`;
+          ctx.lineWidth = 5 + rng() * 3;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + L * 0.35, y + sd * L * 0.4, x + L * 0.55, y + sd * L * 0.85); ctx.stroke();
+        }
+      }
+    } else if (kind === 'grass') {
+      for (let k = 0; k < 140; k++) {
+        const x = 8 + rng() * (S - 16), hgt = H * (0.35 + rng() * 0.63), lean = (rng() - 0.5) * 50;
+        const g = ctx.createLinearGradient(0, H, 0, H - hgt);
+        const l = 24 + rng() * 18;
+        g.addColorStop(0, `hsl(${80 + rng() * 15}, 38%, ${l * 0.7}%)`);
+        g.addColorStop(1, `hsl(${66 + rng() * 26}, ${40 + rng() * 22}%, ${l + 14}%)`);
+        ctx.fillStyle = g;
+        const w0 = 1.5 + rng() * 2.2;
+        ctx.beginPath(); ctx.moveTo(x - w0, H); ctx.quadraticCurveTo(x + lean * 0.3, H - hgt * 0.6, x + lean, H - hgt); ctx.quadraticCurveTo(x + lean * 0.3 + w0 * 0.3, H - hgt * 0.6, x + w0, H); ctx.fill();
+      }
+    }
+    const t = finish(c, renderer, { repeat: false });
+    t.premultiplyAlpha = false;
+    t.mipmaps = coverageMips(c, 0.4);
+    t.generateMipmaps = false;
+    return t;
+  });
+}
+
+// Mip chain that keeps the alpha-tested coverage of every level equal to the full-size image
+// (otherwise thin blades/leaves either vanish or turn into solid squares in the distance).
+function coverageMips(c, threshold) {
+  const thr = threshold * 255;
+  const coverage = (d, scale) => { let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] * scale > thr) n++; return n / (d.length / 4); };
+  const cov0 = coverage(c.getContext('2d').getImageData(0, 0, c.width, c.height).data, 1);
+  const levels = [c];
+  let raw = c, w = c.width, h = c.height;
+  while (w > 1 || h > 1) {
+    w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
+    const [rc, rctx] = canvas(w, h);
+    rctx.drawImage(raw, 0, 0, w, h);
+    const img = rctx.getImageData(0, 0, w, h);
+    let lo = 0.25, hi = 6;
+    for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (coverage(img.data, mid) < cov0) lo = mid; else hi = mid; }
+    const [oc, octx] = canvas(w, h);
+    const d = img.data;
+    const out = octx.createImageData(w, h);
+    for (let i = 0; i < d.length; i += 4) { out.data[i] = d[i]; out.data[i + 1] = d[i + 1]; out.data[i + 2] = d[i + 2]; out.data[i + 3] = Math.min(255, d[i + 3] * hi); }
+    octx.putImageData(out, 0, 0);
+    levels.push(oc);
+    raw = rc;
+  }
+  return levels;
+}
+
+// House walls: plaster with windows and a door; repeat 2 across the front.
+export function wallTexture(renderer) {
+  return cached('wall', () => {
+    const S = 256;
+    const n = fbmField(S, 8, 4, 71);
+    const [c, ctx] = dataCanvas(S, S, (d) => {
+      for (let i = 0; i < S * S; i++) { const v = 228 + (n[i] - 0.5) * 30; d[i * 4] = v; d[i * 4 + 1] = v * 0.97; d[i * 4 + 2] = v * 0.92; d[i * 4 + 3] = 255; }
+    });
+    const win = (x, y, w, h) => {
+      ctx.fillStyle = '#e9e4da'; ctx.fillRect(x - 5, y - 5, w + 10, h + 12);
+      const g = ctx.createLinearGradient(x, y, x + w, y + h);
+      g.addColorStop(0, '#5a6e82'); g.addColorStop(0.5, '#1f2a36'); g.addColorStop(1, '#3a4a5c');
+      ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#f4f1ea'; ctx.fillRect(x + w / 2 - 2, y, 4, h); ctx.fillRect(x, y + h * 0.4, w, 4);
+      ctx.fillStyle = '#4a5a3a'; ctx.fillRect(x - 16, y - 2, 12, h + 4); ctx.fillRect(x + w + 4, y - 2, 12, h + 4);
+    };
+    win(30, 60, 50, 66); win(170, 60, 50, 66);
+    ctx.fillStyle = '#5a3a24'; ctx.fillRect(104, 150, 46, 106);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 238, S, 18);
+    return finish(c, renderer);
+  });
+}
+
+export function roofTexture(renderer) {
+  return cached('roof', () => {
+    const S = 256;
+    const n = fbmField(S, 8, 3, 81);
+    const [c] = dataCanvas(S, S, (d) => {
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const i = y * S + x;
+        const row = Math.floor(y / 16), off = row % 2 ? 12 : 0;
+        const tx = (x + off) % 24, ty = y % 16;
+        const edge = (tx < 2 ? 0.55 : 1) * (ty > 13 ? 0.5 : 1 - ty * 0.012);
+        const v = (0.75 + n[i] * 0.4) * edge;
+        d[i * 4] = 255 * v; d[i * 4 + 1] = 255 * v; d[i * 4 + 2] = 255 * v; d[i * 4 + 3] = 255;
+      }
+    });
+    return finish(c, renderer);
+  });
+}
+
+export function waterNormalTexture(renderer) {
+  return cached('water', () => {
+    const S = 256;
+    const h = fbmField(S, 8, 5, 91);
+    const h2 = fbmField(S, 16, 3, 92);
+    for (let i = 0; i < h.length; i++) h[i] = h[i] * 0.7 + h2[i] * 0.3;
+    const nrm = normalMapFromHeight(h, S, S, 6);
+    const [c] = dataCanvas(S, S, (d) => d.set(nrm));
+    return finish(c, renderer, { srgb: false });
+  });
 }
 
 export function checkerTexture(renderer) {

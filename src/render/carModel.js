@@ -1,103 +1,183 @@
-// Procedural traffic vehicles. Local: forward = -z. Origin on the ground at the vehicle centre.
+// Procedural traffic vehicles with smooth lofted bodies. Local: forward = -z. Origin on the ground at the vehicle centre.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { loft, lathe } from './loft.js';
 
-function col(geo, color) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  const c = new THREE.Color(color);
-  const n = g.attributes.position.count;
-  const a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+function strip(g) {
+  const n = g.index ? g.toNonIndexed() : g;
+  for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
+  if (!n.attributes.uv) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2));
+  return n;
+}
+function colorBy(geo, fn) {
+  const g = strip(geo);
+  const p = g.attributes.position, n = p.count;
+  const a = new Float32Array(n * 3), c = new THREE.Color();
+  for (let i = 0; i < n; i++) { c.set(fn(p.getX(i), p.getY(i), p.getZ(i))); a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  if (g.attributes.uv) g.deleteAttribute('uv');
   return g;
 }
+const col = (g, c) => colorBy(g, () => c);
 const T = (g, x, y, z) => { g.translate(x, y, z); return g; };
-function side(points, width, bevel = 0.08) {
-  const sh = new THREE.Shape();
-  points.forEach(([u, v], i) => (i ? sh.lineTo(u, v) : sh.moveTo(u, v)));
-  sh.closePath();
-  const g = new THREE.ExtrudeGeometry(sh, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 4 });
-  g.rotateY(Math.PI / 2);
-  g.translate(-(width - bevel * 2) / 2, 0, 0);
-  return g;
-}
-function wheels(len, width, r = 0.34, axles = null) {
-  const list = [];
-  const zs = axles || [-len * 0.32, len * 0.32];
-  for (const z of zs) for (const sx of [-1, 1]) {
-    list.push(col(T(new THREE.CylinderGeometry(r, r, 0.24, 14).rotateZ(Math.PI / 2), sx * (width / 2 - 0.12), r, z), 0x141414));
-    list.push(col(T(new THREE.CylinderGeometry(r * 0.6, r * 0.6, 0.25, 10).rotateZ(Math.PI / 2), sx * (width / 2 - 0.11), r, z), 0xa0a4aa));
+const rbox = (w, h, d, r, x, y, z) => T(new RoundedBoxGeometry(w, h, d, 2, r), x, y, z);
+
+const GLASS = 0x0c141c, TRIM = 0x1a1b1e, PLASTIC = 0x2a2b2e;
+
+// Wheel: tyre + alloy rim, axle along x.
+function wheel(r, w, x, y, z, side) {
+  const tyre = col(new THREE.TorusGeometry(r - w * 0.42, w * 0.45, 10, 28).scale(1, 1, 1.1).rotateY(Math.PI / 2), 0x161616);
+  const rim = col(lathe([[0, 0.0], [r * 0.6, 0.0], [r * 0.64, -0.02], [r * 0.62, -w * 0.4], [0, -w * 0.42]], 20).rotateZ(-side * Math.PI / 2).translate(side * w * 0.3, 0, 0), 0xb5bac2);
+  const hub = col(new THREE.CylinderGeometry(r * 0.15, r * 0.15, 0.02, 10).rotateZ(Math.PI / 2).translate(side * (w * 0.3 + 0.01), 0, 0), 0x5a5e64);
+  const spokes = [];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    spokes.push(col(new THREE.BoxGeometry(0.012, r * 1.05, 0.05).rotateX(a).translate(side * (w * 0.3 + 0.006), 0, 0), 0x9aa0a8));
   }
-  return list;
-}
-function lamps(len, width, y, frontOnly = false) {
-  const l = [];
-  for (const sx of [-1, 1]) {
-    l.push(col(T(new THREE.BoxGeometry(0.32, 0.14, 0.05), sx * (width / 2 - 0.3), y, -len / 2 - 0.02), 0xfff6da));
-    if (!frontOnly) l.push(col(T(new THREE.BoxGeometry(0.3, 0.14, 0.05), sx * (width / 2 - 0.3), y, len / 2 + 0.02), 0xff1a10));
-  }
-  return mergeGeometries(l);
+  return mergeGeometries([tyre, rim, hub, ...spokes]).translate(x, y, z);
 }
 
-const cache = {};
-function build(kind) {
-  if (cache[kind]) return cache[kind];
-  let body, misc, light;
-  const glass = 0x1a2430;
+// Car body = lower loft (paint, dark lower trim) + greenhouse loft (glass with body-coloured pillars and roof).
+function carShape({ L, W, H, belt, roof, hoodZ, roofZ0, roofZ1, tailZ, wheelR, wheelZ, color, hatch = false }) {
+  const h = L / 2, w = W / 2;
+  const lowerCut = 0.42;
+  const paintOrTrim = (x, y) => (y < lowerCut ? TRIM : color);
+  const lower = colorBy(loft([
+    { z: -h, cy: 0.62, w: w * 0.86, top: 0.08, bot: 0.22, n: 3.2 },
+    { z: -h + 0.08, cy: 0.62, w: w * 0.97, top: 0.16, bot: 0.3, n: 4 },
+    { z: -h + 0.5, cy: 0.64, w, top: belt - 0.64 - 0.04, bot: 0.34, n: 4.5 },
+    { z: hoodZ, cy: 0.64, w, top: belt - 0.64, bot: 0.34, n: 4.5 },
+    { z: tailZ, cy: 0.64, w, top: belt - 0.64 + 0.01, bot: 0.34, n: 4.5 },
+    { z: h - 0.12, cy: 0.64, w: w * 0.97, top: belt - 0.66, bot: 0.32, n: 4 },
+    { z: h, cy: 0.64, w: w * 0.88, top: belt - 0.72, bot: 0.24, n: 3.2 },
+  ], { segments: 36, steps: 4 }), paintOrTrim);
+  // greenhouse: windscreen rises from hoodZ to roofZ0, roof to roofZ1, rear screen down to tailZ (or a vertical hatch)
+  const gw = w * 0.9;
+  const mid = (belt + roof) / 2, half = (roof - belt) / 2;
+  const tailEnd = hatch ? h - 0.06 : tailZ;
+  const st = [
+    { z: hoodZ, cy: belt + 0.01, w: gw * 0.98, top: 0.012, bot: 0.012, n: 5 },
+    { z: hoodZ + (roofZ0 - hoodZ) * 0.5, cy: belt + half * 0.55, w: gw * 0.95, top: half * 0.55, bot: half * 0.55, n: 5 },
+    { z: roofZ0, cy: mid, w: gw * 0.88, top: half, bot: half, n: 5 },
+    { z: roofZ1, cy: mid, w: gw * 0.88, top: half, bot: half, n: 5 },
+  ];
+  if (hatch) st.push({ z: tailEnd - 0.08, cy: mid - 0.02, w: gw * 0.88, top: half * 0.95, bot: half * 0.95, n: 5 }, { z: tailEnd, cy: mid - 0.05, w: gw * 0.86, top: half * 0.8, bot: half * 0.9, n: 5 });
+  else st.push({ z: roofZ1 + (tailZ - roofZ1) * 0.55, cy: belt + half * 0.5, w: gw * 0.93, top: half * 0.5, bot: half * 0.5, n: 5 }, { z: tailZ, cy: belt + 0.01, w: gw * 0.97, top: 0.012, bot: 0.012, n: 5 });
+  const pillar = (z) => Math.abs(z - hoodZ - 0.06) < 0.07 || Math.abs(z - (roofZ0 + roofZ1) / 2 + 0.05) < 0.05 || Math.abs(z - (hatch ? tailEnd - 0.12 : roofZ1 + 0.12)) < 0.1;
+  const green = colorBy(loft(st, { segments: 36, steps: 4 }), (x, y, z) => {
+    if (y > roof - 0.05) return color;                        // roof
+    if (y < belt + 0.035) return TRIM;                        // window seals
+    if (Math.abs(x) > gw * 0.6 && pillar(z)) return color;    // pillars on the sides
+    return GLASS;
+  });
+  const parts = [lower, green];
+  // wheel arches (dark) on both sides
+  for (const z of wheelZ) for (const sx of [-1, 1]) {
+    parts.push(col(new THREE.CircleGeometry(wheelR + 0.07, 20, 0, Math.PI).rotateY(sx * Math.PI / 2).translate(sx * (w + 0.005), wheelR + 0.02, z), 0x0a0a0a));
+  }
+  return mergeGeometries(parts);
+}
+
+function trims(L, W, lightY, { truckFront = false } = {}) {
+  const h = L / 2, w = W / 2;
+  const misc = [], lights = [];
+  // bumpers, grille, mirrors, plates
+  misc.push(col(rbox(W * 0.96, 0.18, 0.14, 0.05, 0, 0.36, -h + 0.04), PLASTIC), col(rbox(W * 0.96, 0.18, 0.14, 0.05, 0, 0.38, h - 0.04), PLASTIC));
+  if (!truckFront) misc.push(col(rbox(W * 0.42, 0.12, 0.03, 0.02, 0, lightY - 0.03, -h - 0.005), 0x111111));
+  misc.push(col(rbox(0.36, 0.09, 0.02, 0.01, 0, 0.5, h + 0.03), 0xf0f0e8));
+  for (const sx of [-1, 1]) {
+    lights.push(col(rbox(0.3, 0.09, 0.04, 0.025, sx * (w - 0.24), lightY, -h - 0.0), 0xfff4dc));
+    lights.push(col(rbox(0.28, 0.1, 0.04, 0.025, sx * (w - 0.22), lightY + 0.02, h + 0.0), 0xff1608));
+  }
+  return { misc: mergeGeometries(misc), lights: mergeGeometries(lights) };
+}
+
+const shapeCache = new Map();
+function build(kind, color) {
+  const key = kind + ':' + color;
+  if (shapeCache.has(key)) return shapeCache.get(key);
+  let body, wheels, extra = null, t;
   if (kind === 'car' || kind === 'hatch') {
-    const L = kind === 'car' ? 4.4 : 3.9, W = kind === 'car' ? 1.85 : 1.75;
-    const h = L / 2;
-    const prof = kind === 'car'
-      ? [[h, 0.35], [h, 0.82], [h * 0.55, 0.95], [h * 0.25, 1.38], [-h * 0.45, 1.4], [-h * 0.8, 1.0], [-h, 0.92], [-h, 0.35]]
-      : [[h, 0.35], [h, 0.85], [h * 0.55, 0.98], [h * 0.2, 1.45], [-h * 0.85, 1.45], [-h, 1.1], [-h, 0.35]];
-    body = side(prof, W);
-    const glassProf = kind === 'car'
-      ? [[h * 0.5, 0.98], [h * 0.24, 1.33], [-h * 0.43, 1.35], [-h * 0.75, 1.02]]
-      : [[h * 0.5, 1.0], [h * 0.19, 1.4], [-h * 0.82, 1.4], [-h * 0.95, 1.1]];
-    misc = mergeGeometries([col(side(glassProf, W + 0.04, 0.02), glass), ...wheels(L, W), col(T(new THREE.BoxGeometry(W + 0.02, 0.18, 0.12), 0, 0.42, -h - 0.05), 0x222222), col(T(new THREE.BoxGeometry(W + 0.02, 0.18, 0.12), 0, 0.42, h + 0.05), 0x222222)]);
-    light = lamps(L, W, 0.72);
-  } else if (kind === 'van') {
-    const L = 5.2, W = 2.0, h = L / 2;
-    body = side([[h, 0.38], [h, 1.05], [h * 0.72, 1.85], [h * 0.55, 2.2], [-h, 2.2], [-h, 0.38]], W);
-    misc = mergeGeometries([col(side([[h * 0.95, 1.12], [h * 0.72, 1.8], [h * 0.45, 1.8], [h * 0.45, 1.12]], W + 0.04, 0.02), glass), ...wheels(L, W, 0.36)]);
-    light = lamps(L, W, 0.8);
+    const car = kind === 'car';
+    const L = car ? 4.4 : 3.9, W = car ? 1.82 : 1.74, r = 0.32;
+    const wz = car ? [-1.38, 1.38] : [-1.22, 1.2];
+    body = carShape({ L, W, belt: 0.92, roof: car ? 1.42 : 1.46, hoodZ: car ? -0.95 : -0.7, roofZ0: car ? -0.3 : -0.05, roofZ1: car ? 0.75 : 1.4, tailZ: car ? 1.42 : 1.9, wheelR: r, wheelZ: wz, color, hatch: !car });
+    wheels = mergeGeometries(wz.flatMap((z) => [-1, 1].map((sx) => wheel(r, 0.22, sx * (W / 2 - 0.11), r, z, sx))));
+    t = trims(L, W, 0.72);
   } else if (kind === 'pickup') {
-    const L = 5.4, W = 2.0, h = L / 2;
-    body = mergeGeometries([side([[h, 0.4], [h, 1.05], [h * 0.6, 1.15], [h * 0.35, 1.8], [-h * 0.15, 1.8], [-h * 0.15, 1.1], [-h, 1.1], [-h, 0.4]], W).toNonIndexed()]);
-    misc = mergeGeometries([col(side([[h * 0.56, 1.18], [h * 0.34, 1.72], [-h * 0.1, 1.72], [-h * 0.1, 1.18]], W + 0.04, 0.02), glass), ...wheels(L, W, 0.4), col(T(new THREE.BoxGeometry(W - 0.2, 0.05, h * 0.8), 0, 1.0, h * 0.5), 0x2a2a2a)]);
-    light = lamps(L, W, 0.85);
+    const L = 5.4, W = 1.98, r = 0.38;
+    const wz = [-1.7, 1.55];
+    // cab-only greenhouse, open bed at the back
+    body = carShape({ L, W, belt: 1.12, roof: 1.78, hoodZ: -1.1, roofZ0: -0.55, roofZ1: 0.25, tailZ: 0.38, wheelR: r, wheelZ: wz, color, hatch: false });
+    extra = mergeGeometries([col(rbox(W - 0.18, 0.06, 2.0, 0.02, 0, 1.05, 1.55), 0x1c1c1e), col(rbox(0.06, 0.4, 0.06, 0.02, 0, 1.3, 0.43), TRIM)]);
+    wheels = mergeGeometries(wz.flatMap((z) => [-1, 1].map((sx) => wheel(r, 0.26, sx * (W / 2 - 0.12), r, z, sx))));
+    t = trims(L, W, 0.86);
+  } else if (kind === 'van') {
+    const L = 5.2, W = 2.0, r = 0.36, h = L / 2;
+    const wz = [-1.65, 1.65];
+    const lower = colorBy(loft([
+      { z: -h, cy: 0.85, w: 0.88, top: 0.2, bot: 0.42, n: 3.5 },
+      { z: -h + 0.15, cy: 0.9, w: 0.98, top: 0.32, bot: 0.5, n: 4.5 },
+      { z: -h + 0.75, cy: 1.2, w: 1.0, top: 0.95, bot: 0.8, n: 5.5 },
+      { z: h - 0.1, cy: 1.2, w: 1.0, top: 1.0, bot: 0.8, n: 5.5 },
+      { z: h, cy: 1.2, w: 0.94, top: 0.94, bot: 0.76, n: 5 },
+    ], { segments: 40, steps: 5 }), (x, y, z) => {
+      if (y < 0.5) return TRIM;
+      if (z < -h + 0.95 && y > 1.15 && y < 2.0 && Math.abs(x) < 0.86) return GLASS;                    // windscreen
+      if (z > -h + 0.55 && z < -h + 1.35 && y > 1.3 && y < 1.95 && Math.abs(x) > 0.8) return GLASS;   // cab door windows
+      if (z > -h + 1.6 && z < h - 0.5 && y > 1.4 && y < 1.85 && Math.abs(x) > 0.9) return GLASS;      // side windows
+      return color;
+    });
+    const arches = wz.flatMap((z) => [-1, 1].map((sx) => col(new THREE.CircleGeometry(r + 0.07, 20, 0, Math.PI).rotateY(sx * Math.PI / 2).translate(sx * 1.005, r + 0.02, z), 0x0a0a0a)));
+    body = mergeGeometries([lower, ...arches]);
+    wheels = mergeGeometries(wz.flatMap((z) => [-1, 1].map((sx) => wheel(r, 0.24, sx * (W / 2 - 0.12), r, z, sx))));
+    t = trims(L, W, 0.85);
   } else {
     // truck: cab + box trailer
-    const L = 9.5, W = 2.5, h = L / 2;
-    const cab = side([[h, 0.6], [h, 2.7], [h - 0.3, 3.0], [h - 2.2, 3.0], [h - 2.2, 0.6]], W);
-    body = cab;
-    misc = mergeGeometries([
-      col(T(new THREE.BoxGeometry(W, 2.9, L - 2.5), 0, 2.15, 1.2), 0xe9e9e4),
-      col(T(new THREE.BoxGeometry(W + 0.02, 0.9, 0.08), 0, 2.2, -h - 0.04), glass),
-      col(T(new THREE.BoxGeometry(W - 0.1, 0.25, L), 0, 0.55, 0), 0x2a2a2a),
-      ...wheels(L, W, 0.5, [-h + 1.2, h - 2.6, h - 1.3]),
-    ]);
-    light = lamps(L, W, 0.95);
+    const L = 9.5, W = 2.5, r = 0.5, h = L / 2;
+    const wz = [-h + 1.2, h - 2.6, h - 1.3];
+    const cab = colorBy(loft([
+      { z: -h, cy: 1.55, w: 1.15, top: 1.35, bot: 0.95, n: 6 },
+      { z: -h + 0.12, cy: 1.6, w: 1.24, top: 1.45, bot: 1.0, n: 7 },
+      { z: -h + 2.1, cy: 1.6, w: 1.24, top: 1.45, bot: 1.0, n: 7 },
+      { z: -h + 2.2, cy: 1.6, w: 1.2, top: 1.35, bot: 0.95, n: 6 },
+    ], { segments: 40, steps: 4 }), (x, y, z) => {
+      if (y < 0.85) return TRIM;
+      if (y > 1.75 && y < 2.65 && (z < -h + 0.2 || (Math.abs(x) > 1.1 && z < -h + 1.1))) return GLASS;
+      return color;
+    });
+    const trailer = colorBy(new RoundedBoxGeometry(W, 2.9, L - 2.5, 2, 0.05).translate(0, 2.25, 1.2), (x, y) => (y < 0.9 ? TRIM : 0xe9e9e4));
+    const chassis = col(new THREE.BoxGeometry(W - 0.2, 0.3, L).translate(0, 0.62, 0), 0x222222);
+    body = mergeGeometries([cab, trailer, chassis]);
+    wheels = mergeGeometries(wz.flatMap((z) => [-1, 1].map((sx) => wheel(r, 0.32, sx * (W / 2 - 0.16), r, z, sx))));
+    t = trims(L, W, 0.95, { truckFront: true });
   }
-  if (body.index) body = body.toNonIndexed();
-  body.computeVertexNormals();
-  [body, misc, light].forEach((geo) => { geo.userData.shared = true; });
-  return (cache[kind] = { body, misc, light });
+  const misc = mergeGeometries([t.misc, wheels, ...(extra ? [extra] : [])]);
+  const res = { body, misc, light: t.lights };
+  for (const g of Object.values(res)) g.userData.shared = true;
+  shapeCache.set(key, res);
+  return res;
 }
 
-const paintCache = new Map();
+let paintMat = null, miscMat = null, glowMat = null;
+function materials() {
+  if (!paintMat) {
+    paintMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 });
+    miscMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.5, side: THREE.DoubleSide });
+    glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2, 2, 2) });
+    for (const m of [paintMat, miscMat, glowMat]) m.userData.shared = true;
+  }
+  return { paintMat, miscMat, glowMat };
+}
+
 export function createCarModel(kind, color) {
-  const g = build(kind);
+  const g = build(kind, color);
+  const { paintMat: pm, miscMat: mm, glowMat: gm } = materials();
   const root = new THREE.Group();
-  if (!paintCache.has(color)) paintCache.set(color, new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.3 }));
-  const bodyM = new THREE.Mesh(g.body, paintCache.get(color));
-  const miscM = new THREE.Mesh(g.misc, sharedMisc());
-  const lightM = new THREE.Mesh(g.light, sharedGlow());
+  const bodyM = new THREE.Mesh(g.body, pm);
+  const miscM = new THREE.Mesh(g.misc, mm);
+  const lightM = new THREE.Mesh(g.light, gm);
   bodyM.castShadow = miscM.castShadow = true;
   root.add(bodyM, miscM, lightM);
   return root;
 }
-let miscMat = null, glowMat = null;
-const sharedMisc = () => (miscMat ||= new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.4, roughness: 0.35 }));
-const sharedGlow = () => (glowMat ||= new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
