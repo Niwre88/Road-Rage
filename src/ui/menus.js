@@ -1,0 +1,220 @@
+// DOM screens: title, track select, garage, settings, help, pause, results.
+import { BIKES, TRACKS, LEVEL_COUNT, bikeById, trackLength } from '../core/data.js';
+import { repairCost, tradeIn, prizeFor } from '../game/progress.js';
+import { THEMES } from '../render/themes.js';
+
+const euro = (n) => n.toLocaleString('de-DE') + ' €';
+const kmh = (ms) => Math.round(ms * 3.6);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+
+export function createMenus(root, device) {
+  const el = document.createElement('div');
+  el.className = 'menus';
+  root.appendChild(el);
+  let handlers = {};
+
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-action]');
+    if (!b || b.disabled) return;
+    const fn = handlers[b.dataset.action];
+    if (fn) fn(b.dataset.arg, b);
+  });
+
+  function show(html, on = {}, cls = '') {
+    handlers = on;
+    el.className = 'menus on ' + cls;
+    el.innerHTML = html;
+    const first = el.querySelector('.btn.primary');
+    if (first && !device.touch) first.focus({ preventScroll: true });
+  }
+  function hide() { el.className = 'menus'; el.innerHTML = ''; handlers = {}; }
+
+  const statusBar = (save) => {
+    const bike = bikeById(save.bikeId);
+    const cond = 100 - Math.round(save.bikeDamage);
+    return `<div class="status">
+      <div><small>Level</small><b>${save.level}<span>/${LEVEL_COUNT}</span></b></div>
+      <div><small>Konto</small><b class="money">${euro(save.money)}</b></div>
+      <div><small>Motorrad</small><b>${esc(bike.name)}</b></div>
+      <div><small>Zustand</small><b class="${cond < 40 ? 'warn' : ''}">${cond}%</b></div>
+    </div>`;
+  };
+
+  function title(save, on) {
+    show(`
+      <div class="screen title-screen">
+        <div class="logo"><span class="l1">ROAD</span><span class="l2">RAGE</span></div>
+        <p class="tag">Motorrad-Kampfrennen · Faust, Knüppel, Vollgas</p>
+        ${save.champion ? '<div class="champ">🏆 Champion! Alle Level gewonnen</div>' : ''}
+        <div class="menu-buttons">
+          <button class="btn primary big" data-action="race">Rennen fahren</button>
+          <button class="btn" data-action="garage">Garage</button>
+          <button class="btn" data-action="settings">Einstellungen</button>
+          <button class="btn" data-action="help">Steuerung</button>
+        </div>
+        ${statusBar(save)}
+        ${device.touch ? '<p class="hint">Tipp: Zum Home-Bildschirm hinzufügen für Vollbild.</p>' : '<p class="hint">Pfeiltasten fahren · A / D schlagen · C Kamera · P Pause</p>'}
+      </div>`, on, 'dim-light');
+  }
+
+  function tracks(save, on) {
+    const r = save.results[save.level] || {};
+    const cards = TRACKS.map((t) => {
+      const th = THEMES[t.theme];
+      const best = r[t.id];
+      const ok = best && best <= 3;
+      return `<button class="card track-card" data-action="pick" data-arg="${t.id}" style="--c1:${hex(th.skyTop)};--c2:${hex(th.grass[0])};--c3:${hex(th.skyHorizon)}">
+        <div class="card-art"><i class="sun"></i><i class="hills"></i><i class="road"></i></div>
+        <div class="card-body"><b>${esc(t.name)}</b><small>${esc(t.desc)}</small>
+        <span class="badge ${ok ? 'ok' : best ? 'meh' : ''}">${best ? (ok ? '✓ ' : '') + 'Bestes: Platz ' + best : 'Noch nicht gefahren'}</span></div>
+      </button>`;
+    }).join('');
+    const done = TRACKS.filter((t) => r[t.id] && r[t.id] <= 3).length;
+    const cost = repairCost(save);
+    show(`
+      <div class="screen">
+        <div class="head"><button class="btn back" data-action="back">‹ Zurück</button><h2>Level ${save.level} · Strecke wählen</h2></div>
+        <p class="sub">Komm auf allen 5 Strecken unter die ersten 3 (${done}/5), dann steigst du auf. Strecke: ${(trackLength(save.level) / 1000).toFixed(1).replace('.', ',')} km · Preisgeld bis ${euro(prizeFor(1, save.level))}${save.level >= 2 ? ' · 🚨 Polizei unterwegs' : ''}</p>
+        <div class="cards">${cards}</div>
+        ${save.bikeDamage > 0 ? `<div class="repair-row">Motorrad-Zustand ${100 - Math.round(save.bikeDamage)}% <button class="btn small" data-action="repair" ${save.money < cost ? 'disabled' : ''}>Reparieren · ${euro(cost)}</button></div>` : ''}
+        ${statusBar(save)}
+      </div>`, on);
+  }
+
+  function garage(save, on) {
+    const ti = tradeIn(save);
+    const maxTop = Math.max(...BIKES.map((b) => b.topSpeed));
+    const rows = BIKES.map((b) => {
+      const own = b.id === save.bikeId;
+      const cost = Math.max(0, b.price - ti);
+      const stat = (label, v, max, txt) => `<div class="stat"><label>${label}</label><i style="--v:${Math.min(1, v / max)}"></i><span>${txt}</span></div>`;
+      return `<div class="card bike-card ${own ? 'own' : ''}">
+        <div class="bike-art" style="--bc:${hex(b.color)};--ba:${hex(b.accent)}"><i class="w1"></i><i class="w2"></i><i class="body"></i><i class="tail"></i></div>
+        <div class="card-body">
+          <b>${esc(b.name)}</b><small>${b.cls}</small>
+          ${stat('Topspeed', b.topSpeed, maxTop, kmh(b.topSpeed) + ' km/h')}
+          ${stat('Beschl.', b.accel, 12, '')}
+          ${stat('Handling', b.handling - 0.85, 0.32, '')}
+          ${stat('Robust', b.durability, 160, '')}
+          ${own ? '<span class="badge ok">Dein Motorrad</span>' : `<button class="btn small ${save.money >= cost ? 'primary' : ''}" data-action="buy" data-arg="${b.id}" ${save.money < cost ? 'disabled' : ''}>${b.price === 0 ? 'Tauschen' : 'Kaufen'} · ${euro(cost)}</button>`}
+        </div>
+      </div>`;
+    }).join('');
+    const cost = repairCost(save);
+    show(`
+      <div class="screen">
+        <div class="head"><button class="btn back" data-action="back">‹ Zurück</button><h2>Garage</h2></div>
+        <p class="sub">Dein altes Motorrad wird für ${euro(ti)} in Zahlung genommen.</p>
+        ${save.bikeDamage > 0 ? `<div class="repair-row">Zustand ${100 - Math.round(save.bikeDamage)}% <button class="btn small" data-action="repair" ${save.money < cost ? 'disabled' : ''}>Reparieren · ${euro(cost)}</button></div>` : ''}
+        <div class="cards bikes">${rows}</div>
+        ${statusBar(save)}
+      </div>`, on);
+  }
+
+  function settings(save, on) {
+    const s = save.settings;
+    const opt = (key, val, label) => `<button class="chip ${s[key] === val ? 'on' : ''}" data-action="set" data-arg="${key}:${val}">${label}</button>`;
+    show(`
+      <div class="screen narrow">
+        <div class="head"><button class="btn back" data-action="back">‹ Zurück</button><h2>Einstellungen</h2></div>
+        <div class="setting"><label>Sound</label><div>${opt('sound', true, 'An')}${opt('sound', false, 'Aus')}</div></div>
+        <div class="setting"><label>Kamera</label><div>${opt('view', 'chase', 'Verfolger')}${opt('view', 'cockpit', 'Cockpit')}</div></div>
+        <div class="setting"><label>Grafik</label><div>${opt('quality', 'auto', 'Auto')}${opt('quality', 'high', 'Hoch')}${opt('quality', 'medium', 'Mittel')}${opt('quality', 'low', 'Niedrig')}</div></div>
+        ${device.touch ? `
+        <div class="setting"><label>Lenken</label><div>${opt('touchLayout', 'buttons', 'Lenkfeld')}${opt('touchLayout', 'tilt', 'Neigen')}</div></div>
+        <div class="setting"><label>Auto-Gas</label><div>${opt('autoGas', true, 'An')}${opt('autoGas', false, 'Aus')}</div></div>` : ''}
+        <div class="setting danger"><label>Spielstand</label><div><button class="btn small" data-action="reset">Zurücksetzen</button></div></div>
+        <p class="hint">Grafik-Änderungen gelten ab dem nächsten Rennen.</p>
+      </div>`, on);
+  }
+
+  function help(on) {
+    const kb = `
+      <table class="keys">
+        <tr><td><kbd>↑</kbd></td><td>Gas</td></tr>
+        <tr><td><kbd>↓</kbd></td><td>Bremse</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Lenken</td></tr>
+        <tr><td><kbd>A</kbd> / <kbd>Q</kbd></td><td>Schlag nach links</td></tr>
+        <tr><td><kbd>D</kbd> / <kbd>E</kbd></td><td>Schlag nach rechts</td></tr>
+        <tr><td><kbd>C</kbd></td><td>Kamera wechseln</td></tr>
+        <tr><td><kbd>P</kbd> / <kbd>Esc</kbd></td><td>Pause</td></tr>
+        <tr><td><kbd>M</kbd></td><td>Ton an/aus</td></tr>
+        <tr><td>🎮</td><td>Gamepad: Stick lenken, RT Gas, LT Bremse, LB/X & RB/B schlagen</td></tr>
+      </table>`;
+    const touch = `
+      <ul class="touch-help">
+        <li><b>Links:</b> Lenkfeld – Daumen nach links oder rechts schieben (oder „Neigen“ in den Einstellungen).</li>
+        <li><b>Rechts:</b> GAS und BREMSE, darüber 👊 links und 👊 rechts. Mit Auto-Gas fährst du automatisch Vollgas, solange du nicht bremst.</li>
+        <li>Am besten im <b>Querformat</b> spielen.</li>
+      </ul>`;
+    show(`
+      <div class="screen narrow">
+        <div class="head"><button class="btn back" data-action="back">‹ Zurück</button><h2>So wird gespielt</h2></div>
+        ${device.touch ? touch : kb}
+        <ul class="rules">
+          <li>Schlag Gegner vom Motorrad, wenn sie neben dir fahren. Wer einen bewaffneten Fahrer ausknockt, schnappt sich seinen <b>Knüppel</b> oder die <b>Kette</b>.</li>
+          <li>Achtung vor Gegenverkehr, Leitplanken und Bäumen – jeder Sturz beschädigt dein Motorrad. Bei 0% Zustand ist es ein Totalschaden.</li>
+          <li>Ab Level 2 ist die <b>Polizei</b> unterwegs. Liegst du am Boden, während sie in der Nähe ist: verhaftet und Strafe zahlen!</li>
+          <li>Platz 1–3 bringt Preisgeld. Kauf dir in der Garage schnellere Motorräder.</li>
+        </ul>
+      </div>`, on);
+  }
+
+  function pause(on, save) {
+    show(`
+      <div class="screen narrow pause">
+        <h2>Pause</h2>
+        <div class="menu-buttons">
+          <button class="btn primary big" data-action="resume">Weiter</button>
+          <button class="btn" data-action="view">Kamera: ${save.settings.view === 'cockpit' ? 'Cockpit' : 'Verfolger'}</button>
+          <button class="btn" data-action="sound">Sound: ${save.settings.sound ? 'An' : 'Aus'}</button>
+          <button class="btn" data-action="restart">Neu starten</button>
+          <button class="btn" data-action="quit">Aufgeben</button>
+        </div>
+      </div>`, on, 'dim');
+  }
+
+  function results(race, res, outcome, save, on) {
+    const st = race.standings();
+    const head = res.busted ? '<h1 class="bad">VERHAFTET!</h1>'
+      : res.wrecked ? '<h1 class="bad">TOTALSCHADEN!</h1>'
+        : `<h1 class="${res.place <= 3 ? 'good' : ''}">${res.place}. PLATZ</h1>`;
+    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+    const rows = st.map((r, i) => {
+      const gap = Math.max(0, race.track.length - r.s);
+      const t = r.finished ? fmt(r.finishTime) : r.isPlayer && (res.busted || res.wrecked) ? '–' : gap > 999 ? `noch ${(gap / 1000).toFixed(1).replace('.', ',')} km` : `noch ${Math.round(gap)} m`;
+      return `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}.</td><td><i class="dot" style="background:${hex(r.isPlayer ? 0xffd23f : r.color)}"></i>${esc(r.name)}</td><td>${esc(r.bike.name)}</td><td>${t}</td></tr>`;
+    }).join('');
+    const lines = [];
+    if (outcome.prize) lines.push(`<div class="money-line plus">Preisgeld <b>+${euro(outcome.prize)}</b></div>`);
+    if (outcome.fine) lines.push(`<div class="money-line minus">Strafe <b>−${euro(outcome.fine)}</b></div>`);
+    if (outcome.repair) lines.push(`<div class="money-line minus">Abschleppen & Reparatur <b>−${euro(outcome.repair)}</b></div>`);
+    if (res.knockouts) lines.push(`<div class="money-line">Gegner ausgeknockt <b>${res.knockouts}</b></div>`);
+    lines.push(`<div class="money-line">Motorrad-Zustand <b>${100 - Math.round(save.bikeDamage)}%</b></div>`);
+    let banner = '';
+    if (outcome.champion) banner = '<div class="levelup">🏆 Du bist Champion von Road Rage!</div>';
+    else if (outcome.levelUp) banner = `<div class="levelup">⬆ Aufgestiegen in Level ${save.level}!</div>`;
+    else if (outcome.qualified) banner = '<div class="qual">✓ Qualifiziert auf dieser Strecke</div>';
+    show(`
+      <div class="screen results">
+        ${head}
+        <p class="sub">${esc(race.trackDef.name)} · Level ${race.level}</p>
+        ${banner}
+        <div class="res-grid">
+          <table class="standings">${rows}</table>
+          <div class="money">${lines.join('')}${statusBar(save)}</div>
+        </div>
+        <div class="menu-buttons row">
+          <button class="btn primary big" data-action="continue">Weiter</button>
+          <button class="btn" data-action="again">Nochmal fahren</button>
+        </div>
+      </div>`, on, 'dim');
+  }
+
+  function confirm(text, on) {
+    show(`<div class="screen narrow"><h2>${esc(text)}</h2><div class="menu-buttons row"><button class="btn primary" data-action="yes">Ja</button><button class="btn" data-action="no">Nein</button></div></div>`, on, 'dim');
+  }
+
+  return { title, tracks, garage, settings, help, pause, results, confirm, hide, el };
+}

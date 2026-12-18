@@ -13,7 +13,7 @@ export function newSave() {
     results: {},
     champion: false,
     stats: { races: 0, wins: 0, knockouts: 0, busted: 0 },
-    settings: { sound: true, view: 'chase', quality: 'auto', touchLayout: 'buttons' },
+    settings: { sound: true, view: 'chase', quality: 'auto', touchLayout: 'buttons', autoGas: true },
   };
 }
 
