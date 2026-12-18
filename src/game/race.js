@@ -3,7 +3,15 @@ import { buildTrack } from '../track/track.js';
 import { makeSegments, RIVALS, BIKES } from '../core/data.js';
 import { mulberry32 } from '../core/rng.js';
 import { createRider, stepRider, topSpeedOf } from './rider.js';
-import { resolvePunch, crash, updateCrash } from './combat.js';
+import { resolvePunch, crash, updateCrash, RIVAL_WEAPONS } from './combat.js';
+
+// Light weapons early, heavy ones (pipe, crowbar) become common later.
+function pickWeapon(rng, level) {
+  const weights = { club: 3, chain: 3, bat: 2 + level * 0.3, pipe: 0.6 + level * 0.5, crowbar: 0.6 + level * 0.5 };
+  let t = rng() * RIVAL_WEAPONS.reduce((a, k) => a + weights[k], 0);
+  for (const k of RIVAL_WEAPONS) { t -= weights[k]; if (t <= 0) return k; }
+  return 'club';
+}
 import { aiInput, makeBrain } from './ai.js';
 import { Traffic } from './traffic.js';
 import { planRoadside, railAt } from '../track/roadside.js';
@@ -53,7 +61,7 @@ export class Race {
         const bikeIdx = Math.max(0, Math.min(BIKES.length - 1, level - 2 + Math.floor(rng() * 3)));
         const r = createRider({ id: k, name: p.name, bike: BIKES[bikeIdx], s, x, color: p.color });
         r.ai = makeBrain({ ...p, skill: Math.min(1, p.skill * (0.85 + level * 0.05)) }, rng);
-        if (rng() < p.weapon * (0.35 + level * 0.13)) r.weapon = rng() < 0.6 ? 'club' : 'chain';
+        if (rng() < Math.min(0.95, 0.35 + p.weapon * (0.6 + level * 0.08))) r.weapon = pickWeapon(rng, level);
         this.riders.push(r);
       }
     }
@@ -69,6 +77,7 @@ export class Race {
     const cop = createRider({ id: 100 + this.copSeq++, name: 'Polizei', bike, s, x: -1.8, color: 0x1d3c8f });
     cop.ai = makeBrain({ skill: 0.9, aggression: 1, cop: true }, this.rng);
     cop.isCop = true;
+    cop.weapon = 'baton';
     cop.speed = this.player.speed;
     this.police.push(cop);
     this.emit('cop', { rider: cop });

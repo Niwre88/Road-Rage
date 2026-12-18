@@ -1,11 +1,25 @@
 // Punches, weapons and crashes.
 export const CRASH_TIME = 2.8;
-const REACH = { none: 2.4, club: 2.9, chain: 3.1 };
-const DAMAGE = { none: [9, 14], club: [18, 26], chain: [16, 23] };
-export const WEAPON_NAMES = { club: 'Knüppel', chain: 'Kette' };
+// All weapons: reach (m sideways), damage range, cooldown (s), heavy = big swing sound/shake.
+export const WEAPONS = {
+  none:    { name: 'Faust',          reach: 2.4, damage: [9, 14],  cooldown: 0.5,  heavy: false },
+  club:    { name: 'Knüppel',        reach: 2.9, damage: [18, 26], cooldown: 0.62, heavy: false },
+  chain:   { name: 'Kette',          reach: 3.2, damage: [16, 23], cooldown: 0.6,  heavy: false },
+  bat:     { name: 'Baseballschläger', reach: 3.1, damage: [21, 30], cooldown: 0.7,  heavy: true },
+  pipe:    { name: 'Eisenrohr',      reach: 3.0, damage: [24, 33], cooldown: 0.78, heavy: true },
+  crowbar: { name: 'Brecheisen',     reach: 2.8, damage: [22, 31], cooldown: 0.72, heavy: true },
+  baton:   { name: 'Schlagstock',    reach: 2.8, damage: [17, 24], cooldown: 0.58, heavy: false },
+};
+export const RIVAL_WEAPONS = ['club', 'chain', 'bat', 'pipe', 'crowbar'];
+export const WEAPON_NAMES = Object.fromEntries(Object.entries(WEAPONS).map(([k, w]) => [k, w.name]));
+export const WEAPON_ICONS = { club: '🏏', chain: '⛓', bat: '⚾', pipe: '🔧', crowbar: '🪝', baton: '🚔' };
+export const SNATCH_CHANCE = 0.45;
+
+const weaponOf = (r) => WEAPONS[r.weapon] || WEAPONS.none;
+export const cooldownOf = (r) => weaponOf(r).cooldown;
 
 export function findTarget(attacker, side, riders) {
-  const reach = REACH[attacker.weapon || 'none'];
+  const reach = weaponOf(attacker).reach;
   let best = null, bestD = Infinity;
   for (const t of riders) {
     if (t === attacker || t.state !== 'ride') continue;
@@ -22,7 +36,8 @@ export function findTarget(attacker, side, riders) {
 export function resolvePunch(attacker, side, riders, rng = Math.random) {
   const target = findTarget(attacker, side, riders);
   if (!target) return null;
-  const [lo, hi] = DAMAGE[attacker.weapon || 'none'];
+  const [lo, hi] = weaponOf(attacker).damage;
+  const targetSwinging = target.punchT > 0 && !!target.weapon;
   const damage = Math.round((lo + (hi - lo) * rng()) * (attacker.isPlayer ? 1.3 : 1));
   target.health = Math.max(0, target.health - damage);
   target.lastHitT = 0;
@@ -34,11 +49,12 @@ export function resolvePunch(attacker, side, riders, rng = Math.random) {
     knockedOut = true;
     crash(target, 'knockout', side);
     attacker.knockouts++;
-    if (target.weapon && !attacker.weapon) {
-      weaponTaken = target.weapon;
-      attacker.weapon = target.weapon;
-      target.weapon = null;
-    }
+  }
+  // Take the weapon from a knocked-out rider, or snatch it out of a swinging arm.
+  if (target.weapon && !attacker.weapon && (knockedOut || (targetSwinging && rng() < SNATCH_CHANCE))) {
+    weaponTaken = target.weapon;
+    attacker.weapon = target.weapon;
+    target.weapon = null;
   }
   return { target, damage, knockedOut, weaponTaken, weapon: attacker.weapon };
 }

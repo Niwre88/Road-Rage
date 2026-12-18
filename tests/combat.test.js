@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { buildTrack } from '../src/track/track.js';
 import { BIKES } from '../src/core/data.js';
 import { createRider } from '../src/game/rider.js';
-import { findTarget, resolvePunch, crash, updateCrash, CRASH_TIME } from '../src/game/combat.js';
+import { findTarget, resolvePunch, crash, updateCrash, CRASH_TIME, WEAPONS, RIVAL_WEAPONS, cooldownOf } from '../src/game/combat.js';
+import { Race } from '../src/game/race.js';
+import { TRACKS } from '../src/core/data.js';
 import { mulberry32 } from '../src/core/rng.js';
 
 const track = buildTrack({ segments: [{ len: 3000, curve: 0, hill: 0 }] });
@@ -65,5 +67,53 @@ describe('combat', () => {
     expect(Math.abs(r.x)).toBeLessThanOrEqual(track.halfWidth);
     expect(r.bikeDamage).toBeGreaterThan(0);
     expect(r.s).toBeGreaterThan(100);
+  });
+
+  it('every weapon reaches farther and hits harder than the fist', () => {
+    for (const [k, w] of Object.entries(WEAPONS)) {
+      expect(w.name.length).toBeGreaterThan(2);
+      if (k === 'none') continue;
+      expect(w.reach).toBeGreaterThan(WEAPONS.none.reach);
+      expect(w.damage[0]).toBeGreaterThan(WEAPONS.none.damage[1]);
+    }
+    expect(WEAPONS.bat.reach).toBeGreaterThanOrEqual(2.9);
+    expect(WEAPONS.pipe.reach).toBeGreaterThanOrEqual(2.9);
+    for (const k of ['club', 'chain', 'bat', 'pipe', 'crowbar']) expect(RIVAL_WEAPONS).toContain(k);
+  });
+  it('heavy weapons have a longer cooldown than fists', () => {
+    expect(cooldownOf({ weapon: null })).toBe(0.5);
+    expect(cooldownOf({ weapon: 'pipe' })).toBeGreaterThan(cooldownOf({ weapon: 'chain' }));
+  });
+  it('a chain reaches a rider the fist cannot', () => {
+    const a = mk(0, 100, 0), b = mk(1, 100, 2.9);
+    expect(findTarget(a, 1, [a, b])).toBeNull();
+    a.weapon = 'chain';
+    expect(findTarget(a, 1, [a, b])).toBe(b);
+  });
+  it('an unarmed hit on a swinging armed rider can snatch the weapon', () => {
+    let snatched = 0;
+    for (let i = 0; i < 200; i++) {
+      const a = mk(0, 100, 0), b = mk(1, 100, 1.2);
+      b.weapon = 'bat'; b.punchT = 0.2; b.punchSide = -1;
+      const res = resolvePunch(a, 1, [a, b], mulberry32(i));
+      if (res.weaponTaken) { snatched++; expect(a.weapon).toBe('bat'); expect(b.weapon).toBeNull(); }
+    }
+    expect(snatched).toBeGreaterThan(30);
+    expect(snatched).toBeLessThan(170);
+  });
+  it('no snatching from a rider who is not swinging (unless knocked out)', () => {
+    for (let i = 0; i < 50; i++) {
+      const a = mk(0, 100, 0), b = mk(1, 100, 1.2);
+      b.weapon = 'bat';
+      expect(resolvePunch(a, 1, [a, b], mulberry32(i)).weaponTaken).toBeNull();
+    }
+  });
+  it('rivals carry weapons even on level 1', () => {
+    let armed = 0, total = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const race = new Race(TRACKS[0], { level: 1, bike: 'falke', seed });
+      for (const r of race.riders) if (!r.isPlayer && !r.isCop) { total++; if (r.weapon) armed++; }
+    }
+    expect(armed / total).toBeGreaterThan(0.4);
   });
 });

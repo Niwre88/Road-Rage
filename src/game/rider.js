@@ -1,3 +1,4 @@
+import { cooldownOf } from './combat.js';
 // Motorcycle + rider simulation in track coordinates.
 export const PUNCH_WINDUP = 0.12;   // s until a punch lands
 export const PUNCH_TIME = 0.38;     // s of the whole punch animation
@@ -108,6 +109,6 @@ export function stepRider(r, input, track, dt) {
     r.punchT = PUNCH_TIME;
     r.punchWind = PUNCH_WINDUP;
     r.punchStarted = true;
-    r.punchCooldown = r.weapon ? 0.62 : 0.5;
+    r.punchCooldown = cooldownOf(r);
   }
 }

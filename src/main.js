@@ -9,7 +9,7 @@ import { createInput } from './input/input.js';
 import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menus.js';
-import { WEAPON_NAMES } from './game/combat.js';
+import { WEAPON_NAMES, WEAPON_ICONS, WEAPONS } from './game/combat.js';
 
 const FIXED = 1 / 60;
 const IDLE = { throttle: 0, brake: 0, steer: 0, punch: 0 };
@@ -234,9 +234,10 @@ function handleEvents() {
           audio.sfx(e.weapon ? 'hitHeavy' : 'hit');
           gfx.puff('hit', race, e.target);
         }
-        if (e.target === p) { gfx.shake(0.7); hud.el.classList.add('hurt'); setTimeout(() => hud.el.classList.remove('hurt'), 180); if (navigator.vibrate) navigator.vibrate(40); }
+        if (e.target === p) { gfx.shake(WEAPONS[e.weapon]?.heavy ? 1.0 : 0.7); hud.el.classList.add('hurt'); setTimeout(() => hud.el.classList.remove('hurt'), 180); if (navigator.vibrate) navigator.vibrate(40); }
         if (e.attacker === p && e.knockedOut) { hud.message(`K.O.! ${e.target.name}`, 'ko', 1.4); audio.sfx('knockout'); }
-        if (e.attacker === p && e.weaponTaken) setTimeout(() => hud.message(`${WEAPON_NAMES[e.weaponTaken]} erbeutet!`, 'loot', 1.6), 700);
+        if (e.attacker === p && e.weaponTaken) setTimeout(() => hud.message(`${WEAPON_ICONS[e.weaponTaken] || ''} ${WEAPON_NAMES[e.weaponTaken]} erbeutet!`, 'loot', 1.6), e.knockedOut ? 700 : 0);
+        if (e.target === p && e.weaponTaken) hud.message(`${WEAPON_NAMES[e.weaponTaken]} verloren!`, 'bad', 1.4);
         break;
       case 'crash':
         if (near(e.rider)) { audio.sfx('crash'); gfx.puff('crash', race, e.rider); }

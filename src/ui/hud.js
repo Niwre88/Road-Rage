@@ -1,5 +1,5 @@
 // In-race overlay: dashboard with gauges, place, progress, health bars, messages.
-import { WEAPON_NAMES } from '../game/combat.js';
+import { WEAPON_NAMES, WEAPON_ICONS } from '../game/combat.js';
 
 export function createHud(root, device) {
   const el = document.createElement('div');
@@ -150,11 +150,11 @@ export function createHud(root, device) {
       }
       rivalBar.classList.toggle('on', !!best);
       if (best) {
-        rname.textContent = best.name + (best.weapon ? ' ' + (best.weapon === 'club' ? '🏏' : '⛓') : '');
+        rname.textContent = best.name + (best.weapon ? ' ' + (WEAPON_ICONS[best.weapon] || '') : '');
         rhp.style.width = Math.max(0, (best.health / best.maxHealth) * 100) + '%';
       }
       cop.classList.toggle('on', !!race.sirenOn);
-      weapon.textContent = p.weapon ? (p.weapon === 'club' ? '🏏 ' : '⛓ ') + WEAPON_NAMES[p.weapon] : '';
+      weapon.textContent = p.weapon ? (WEAPON_ICONS[p.weapon] || '') + ' ' + WEAPON_NAMES[p.weapon] : '';
       weapon.classList.toggle('on', !!p.weapon);
       if (msgT > 0) { msgT -= dt; if (msgT <= 0) msg.classList.remove('show'); }
       drawT -= dt;
