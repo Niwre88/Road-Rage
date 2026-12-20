@@ -211,6 +211,7 @@ function liveryTexture(color, accent, number, isCop) {
 }
 
 // ---------- rider ----------
+const HIP = [0, 1.0, 0.25], NECK = [0, 1.36, -0.27], SHOULDER = [0.2, 1.3, -0.18];
 function riderGeometries(jacket, helmet, isCop) {
   const jc = new THREE.Color(jacket);
   const dark = jc.clone().multiplyScalar(0.35);
@@ -230,20 +231,24 @@ function riderGeometries(jacket, helmet, isCop) {
   torso.translate(tA.x, tA.y, tA.z);
   const torsoC = colorBy(torso, (x, y, z) => (Math.abs(x) > 0.13 && y < 1.28 ? white : jacket));
   const hump = colorBy(ellipsoid(0.13, 0.08, 0.16, 0, 1.36, 0.02), () => (isCop ? 0x1d3c8f : jacket));
-  const legs = [];
+  // joints (rider-local, origin = ground under the bike centre)
+  const H = HIP, N = NECK;
+  const legs = {};
   for (const sx of [-1, 1]) {
-    legs.push(col(capsule([sx * 0.13, 1.0, 0.24], [sx * 0.21, 0.84, -0.22], 0.078), leg));
-    legs.push(col(capsule([sx * 0.21, 0.84, -0.22], [sx * 0.19, 0.5, 0.1], 0.062), leg));
-    legs.push(col(rbox(0.05, 0.03, 0.1, 0.012, sx * 0.255, 0.8, -0.2), white));                    // knee slider
-    legs.push(col(capsule([sx * 0.19, 0.46, -0.02], [sx * 0.19, 0.47, 0.16], 0.055), 0x121212));  // boot
-    legs.push(col(capsule([sx * 0.19, 0.5, 0.1], [sx * 0.19, 0.6, 0.06], 0.058), isCop ? 0x111111 : 0xe8e8e8)); // boot top
+    const J = [sx * 0.13, H[1], H[2] - 0.01];
+    legs[sx] = mergeGeometries([
+      col(capsule([sx * 0.13, 1.0, 0.24], [sx * 0.21, 0.84, -0.22], 0.078), leg),
+      col(capsule([sx * 0.21, 0.84, -0.22], [sx * 0.19, 0.5, 0.1], 0.062), leg),
+      col(rbox(0.05, 0.03, 0.1, 0.012, sx * 0.255, 0.8, -0.2), white),                    // knee slider
+      col(capsule([sx * 0.19, 0.46, -0.02], [sx * 0.19, 0.47, 0.16], 0.055), 0x121212),  // boot
+      col(capsule([sx * 0.19, 0.5, 0.1], [sx * 0.19, 0.6, 0.06], 0.058), isCop ? 0x111111 : 0xe8e8e8), // boot top
+    ]).translate(-J[0], -J[1], -J[2]);
   }
+  const hips = col(ellipsoid(0.17, 0.13, 0.16, 0, 1.02, 0.25), leg).translate(-H[0], -H[1], -H[2]);
   const body = mergeGeometries([
     torsoC, hump,
-    col(ellipsoid(0.17, 0.13, 0.16, 0, 1.02, 0.25), leg),                         // hips
     col(capsule([0, 1.33, -0.24], [0, 1.4, -0.31], 0.055), dark.getHex()),         // neck
-    ...legs,
-  ]);
+  ]).translate(-H[0], -H[1], -H[2]);
   const hc = new THREE.Color(helmet);
   const head = mergeGeometries([
     colorBy(ellipsoid(0.15, 0.155, 0.17, 0, 1.47, -0.36, 24, 18), (x, y, z) => {
@@ -255,7 +260,7 @@ function riderGeometries(jacket, helmet, isCop) {
     }),
     col(ellipsoid(0.13, 0.07, 0.1, 0, 1.37, -0.42), hc.clone().multiplyScalar(0.8).getHex()),     // chin bar
     col(rbox(0.12, 0.03, 0.08, 0.012, 0, 1.6, -0.26), isCop ? 0xffffff : 0x15161a),           // spoiler
-  ]);
+  ]).translate(-N[0], -N[1], -N[2]);
   const upper = mergeGeometries([
     col(ellipsoid(0.085, 0.08, 0.085, 0, 0.0, 0), white),                         // shoulder armour
     col(tube([0, 0, 0], [0, -0.28, 0], 0.064, 0.054, 14), jacket),
@@ -266,7 +271,7 @@ function riderGeometries(jacket, helmet, isCop) {
     col(tube([0, -0.2, 0], [0, -0.27, 0], 0.05, 0.05, 14), 0x141414),              // gauntlet
     col(ellipsoid(0.048, 0.06, 0.045, 0, -0.32, -0.01), 0x141414),                 // glove
   ]);
-  return { body, head, upper, fore };
+  return { body, hips, legs, head, upper, fore };
 }
 
 // ---------- weapons (hang along -y from the hand) ----------
@@ -361,23 +366,39 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     });
   }
 
-  // rider
+  // rider rig: rider (ground origin) > pelvis (hip pivot) > legs, chest > head, shoulders > elbows > hands
   const rg = riderGeometries(riderColor, helmetColor, isCop);
   const rider = new THREE.Group();
-  const body = new THREE.Mesh(rg.body, M.rider);
-  const head = new THREE.Mesh(rg.head, M.helmet);
-  rider.add(body, head);
+  const pelvis = new THREE.Group();
+  pelvis.position.set(...HIP);
+  rider.add(pelvis);
+  pelvis.add(new THREE.Mesh(rg.hips, M.rider));
+  const legs = {};
+  for (const sx of [-1, 1]) {
+    const lg = new THREE.Group();
+    lg.position.set(sx * 0.13, 0, -0.01);
+    lg.add(new THREE.Mesh(rg.legs[sx], M.rider));
+    pelvis.add(lg);
+    legs[sx] = lg;
+  }
+  const chest = new THREE.Group();
+  pelvis.add(chest);
+  chest.add(new THREE.Mesh(rg.body, M.rider));
+  const head = new THREE.Group();
+  head.position.set(NECK[0] - HIP[0], NECK[1] - HIP[1], NECK[2] - HIP[2]);
+  head.add(new THREE.Mesh(rg.head, M.helmet));
+  chest.add(head);
   const arms = {};
   for (const side of [-1, 1]) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.2, 1.3, -0.18);
+    shoulder.position.set(side * SHOULDER[0] - HIP[0], SHOULDER[1] - HIP[1], SHOULDER[2] - HIP[2]);
     const upper = new THREE.Mesh(rg.upper, M.rider);
     const elbow = new THREE.Group();
     elbow.position.set(0, -0.3, 0);
     const fore = new THREE.Mesh(rg.fore, M.rider);
     elbow.add(fore);
     shoulder.add(upper, elbow);
-    rider.add(shoulder);
+    chest.add(shoulder);
     const hand = new THREE.Group();
     hand.position.set(0, -0.32, 0);
     elbow.add(hand);
@@ -407,62 +428,195 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
 
   root.traverse((o) => { if (o.isMesh && o !== blob && o.material !== M.lights) o.castShadow = true; });
 
-  const state = { wheelRot: 0, t: 0 };
-  const ridePose = (side) => {
+  const state = { wheelRot: 0, t: 0, prevSpeed: 0, accel: 0, headYaw: 0, hang: 0, crash: null };
+  const ridePose = (side, tuck = 0) => {
     const a = arms[side];
-    a.shoulder.rotation.set(1.25, 0, side * 0.28);
-    a.elbow.rotation.set(-1.0, 0, 0);
+    a.shoulder.rotation.set(1.25 + tuck * 0.25, 0, side * 0.28);
+    a.elbow.rotation.set(-1.0 - tuck * 0.35, 0, 0);
   };
   ridePose(-1); ridePose(1);
+  const smooth = (cur, target, rate, dt) => cur + (target - cur) * Math.min(1, rate * dt);
+  const MAX_LEAN = 0.75;
 
-  function update(r, dt, { cockpit = false } = {}) {
+  // ---- crash: the rider is thrown off, tumbles and slides along the tarmac, then walks back ----
+  function startCrash(r) {
+    const side = r.crashSide || 1;
+    const v = Math.max(4, r.crashSpeed || 10);
+    root.add(rider);                       // leave the falling bike's lean frame
+    state.crash = {
+      side, ox: 0, oy: HIP[1] - 0.16, oz: 0,   // oy = hip height above lying-flat height
+      // velocity relative to the bike root (which decelerates at 20 m/s^2 in the sim)
+      vx: side * (1.2 + Math.random() * 1.6), vy: 1.6 + Math.min(3.2, v * 0.07), vz: -Math.min(7, v * 0.18),
+      pitch: 0, roll: 0, yaw: 0,
+      vPitch: -(4 + Math.random() * 4), vRoll: side * (3 + Math.random() * 5), vYaw: (Math.random() - 0.5) * 3,
+      bikeSpin: side * (0.6 + Math.random() * 0.9),
+      grounded: false,
+    };
+  }
+  function stepCrash(r, dt) {
+    const c = state.crash;
+    const t = r.crashT;
+    const recover = CRASH_TIME - 0.75;
+    // bike: falls on its side, slides and spins around its vertical axis
+    const fall = Math.min(1, t * 3.2);
+    lean.rotation.z = -c.side * 1.42 * fall * fall;
+    lean.rotation.y = c.bikeSpin * (1 - Math.exp(-t * 2.2));
+    lean.position.y = 0.16 * fall;
+    if (t < recover) {
+      const bikeDecel = r.speed > 0 ? 20 : 0;
+      c.vy -= 9.81 * dt;
+      // the rider's frame (bike root) decelerates faster than the rider: add that back as forward drift
+      c.vz -= bikeDecel * dt * 0.3;
+      c.ox += c.vx * dt; c.oy += c.vy * dt; c.oz += c.vz * dt;
+      if (c.oy <= 0) {
+        c.oy = 0;
+        if (c.vy < -1.6) { c.vy = -c.vy * 0.32; c.vPitch *= 0.6; c.vRoll *= 0.75; }
+        else { c.vy = 0; c.grounded = true; }
+      }
+      if (c.oy === 0) {
+        // sliding friction on the leathers
+        const h = Math.hypot(c.vx, c.vz);
+        if (h > 0.01) { const k = Math.max(0, h - 6.5 * dt) / h; c.vx *= k; c.vz *= k; }
+        c.vPitch *= Math.exp(-dt * 5); c.vYaw *= Math.exp(-dt * 2.5);
+        c.vRoll *= Math.exp(-dt * (h > 2 ? 0.9 : 4));   // keeps rolling while sliding fast
+      }
+      c.pitch += c.vPitch * dt; c.roll += c.vRoll * dt; c.yaw += c.vYaw * dt;
+      if (c.grounded) {
+        // settle flat: pitch towards lying (-PI/2 = face down along the slide), roll continues with the slide
+        const flat = Math.round((c.pitch + Math.PI / 2) / Math.PI) * Math.PI - Math.PI / 2;   // face down or on the back
+        c.pitch = smooth(c.pitch, flat, 4, dt);
+      }
+      if (c.oz < -9) { c.oz = -9; c.vz = Math.max(0, c.vz); }
+      // the body pivots around the hips, which end up just above the tarmac
+      rider.position.set(c.ox, c.oy + 0.16 - HIP[1], c.oz);
+      pelvis.rotation.set(c.pitch, c.yaw, c.roll, 'YXZ');
+      // limp limbs: flail in the air, trail while sliding
+      const air = c.oy > 0.05 ? 1 : 0.25;
+      for (const s of [-1, 1]) {
+        const a = arms[s];
+        const f = Math.sin(state.t * 13 + s) * air;
+        a.shoulder.rotation.set(2.4 + f * 0.6, 0, s * (1.1 + f * 0.4));
+        a.elbow.rotation.set(-0.35 - Math.abs(f) * 0.4, 0, 0);
+        legs[s].rotation.set(0.9 + Math.sin(state.t * 11 + s * 2) * 0.35 * air, 0, s * (0.35 + 0.15 * air));
+      }
+      chest.rotation.set(0.2, 0, 0);
+      head.rotation.set(0.3, 0, 0);
+      c.lastPos = rider.position.clone();
+      c.lastRot = pelvis.rotation.clone();
+    } else {
+      // get up and walk back to the bike, which is picked up again
+      const k = Math.min(1, (t - recover) / 0.75);
+      const e = k * k * (3 - 2 * k);
+      const lp = c.lastPos || rider.position;
+      const lr = c.lastRot || pelvis.rotation;
+      rider.position.set(lp.x * (1 - e), lp.y * (1 - e) + Math.abs(Math.sin(k * Math.PI * 3)) * 0.06 * (1 - e), lp.z * (1 - e));
+      if (k > 0.98) rider.position.set(0, 0, 0);
+      const up2 = Math.min(1, k * 2.5);
+      pelvis.rotation.set(lr.x * (1 - up2), lr.y * (1 - e), 0, 'YXZ');
+      lean.rotation.z *= 1 - e;
+      lean.rotation.y *= 1 - e;
+      lean.position.y *= 1 - e;
+      for (const s of [-1, 1]) { ridePose(s); legs[s].rotation.set(Math.sin(k * Math.PI * 6 + s * 1.6) * 0.5 * (1 - e), 0, 0); }
+    }
+  }
+  function endCrash() {
+    lean.add(rider);
+    rider.position.set(0, 0, 0);
+    pelvis.rotation.set(0, 0, 0);
+    lean.rotation.y = 0;
+    lean.position.y = 0;
+    state.crash = null;
+  }
+
+  function update(r, dt, { cockpit = false, look = null } = {}) {
     state.t += dt;
     state.wheelRot -= (r.speed * dt) / WHEEL_R;
     front.rotation.x = rear.rotation.x = state.wheelRot;
+    root.rotation.order = 'YXZ';
+    if (dt > 0) {
+      state.accel = smooth(state.accel, (r.speed - state.prevSpeed) / dt, 6, dt);
+      state.prevSpeed = r.speed;
+    }
+
+    for (const side of [-1, 1]) {
+      const kind = r.weapon || (r.isCop ? 'baton' : null);
+      const holdSide = r.punchSide || 1;
+      for (const k of Object.keys(weaponMeshes)) weaponMeshes[k][side].visible = k === kind && side === holdSide;
+    }
+
+    if (r.state === 'crash') {
+      if (!state.crash) startCrash(r);
+      stepCrash(r, dt);
+      rider.visible = !cockpit;
+      return;
+    }
+    if (state.crash) endCrash();
+
     const wob = r.wobble ? Math.sin(state.t * 30) * 0.03 * r.wobble : 0;
     lean.rotation.z = -r.lean + wob;
     lean.rotation.x = 0;
-    // steering: front wheel follows the lean a little
-    front.rotation.y = -r.lean * 0.15;
-    root.rotation.order = 'YXZ';
+    front.rotation.y = -r.lean * 0.15;   // steering follows the lean a little
 
+    // ---- body language ----
+    const L = Math.max(-1, Math.min(1, r.lean / MAX_LEAN));       // +1 = hard right
+    state.hang = smooth(state.hang, L, 5, dt);
+    const hang = state.hang, inside = Math.sign(hang) || 1, ah = Math.abs(hang);
+    const speedF = Math.min(1, r.speed / 70);
+    const braking = Math.max(0, Math.min(1, -state.accel / 14));
+    const tuck = Math.max(0, speedF * 1.2 - 0.25) * (1 - braking) * (1 - ah * 0.6);
+    // hang off: hips slide to the inside of the seat, upper body drops further into the turn
+    rider.position.set(hang * 0.11, -ah * 0.025, 0);
+    pelvis.rotation.set(0, -hang * 0.12, -hang * 0.16);
+    const bob = Math.sin(state.t * (5 + speedF * 9)) * 0.006 * (0.3 + speedF);
+    pelvis.position.set(HIP[0], HIP[1] + bob, HIP[2]);
+    // tuck behind the screen at speed, sit up when braking
+    let chestX = -tuck * 0.2 + braking * 0.16, chestY = 0, chestZ = -hang * 0.14;
+    // inside knee out
+    for (const s of [-1, 1]) {
+      const out = s === inside ? ah : 0;
+      legs[s].rotation.set(-out * 0.08, -s * out * 0.6, -s * out * 0.12);
+    }
+
+    // arms: riding pose, punch = wind up, strike, recover; the chest twists into the swing
     for (const side of [-1, 1]) {
       const a = arms[side];
       if (r.punchSide === side && r.punchT > 0) {
         const p = 1 - r.punchT / 0.38;
-        const ext = p < 0.3 ? p / 0.3 : 1 - (p - 0.3) / 0.7;
-        const e = Math.sin(Math.min(1, ext) * Math.PI / 2);
-        a.shoulder.rotation.set(1.25 - e * 1.0, 0, side * (0.28 + e * 1.2));
-        a.elbow.rotation.set(-1.0 + e * 1.0, 0, 0);
-      } else ridePose(side);
-      const kind = r.weapon || (r.isCop ? 'baton' : null);
-      for (const k of Object.keys(weaponMeshes)) {
-        const holdSide = r.punchSide || 1;
-        weaponMeshes[k][side].visible = k === kind && side === holdSide;
-      }
-    }
-    rider.rotation.z = r.hitFlash > 0 ? Math.sin(r.hitFlash * 30) * 0.12 : 0;
-
-    if (r.state === 'crash') {
-      const t = r.crashT;
-      const side = r.crashSide || 1;
-      lean.rotation.z = -side * Math.min(1.45, t * 4.5);
-      lean.position.y = 0;
-      if (t < CRASH_TIME - 0.7) {
-        const fly = Math.min(t, 1.1);
-        rider.position.set(side * fly * 1.6, Math.max(0, Math.sin(Math.min(t / 0.9, 1) * Math.PI) * 1.3) - Math.min(t, 0.9) * 0.6, -fly * Math.min(14, (r.crashSpeed || 10) * 0.35));
-        rider.rotation.set(-Math.min(t, 1.1) * 7, 0, side * Math.min(t, 1.1) * 3);
+        const heavy = r.weapon === 'bat' || r.weapon === 'pipe' || r.weapon === 'crowbar';
+        let lift, out, bend, twist;
+        if (p < 0.3) {          // wind up: elbow high and back
+          const w = Math.sin((p / 0.3) * Math.PI / 2);
+          lift = 1.25 + w * (heavy ? 1.3 : 0.7); out = 0.28 + w * 0.5; bend = -1.0 - w * 0.9; twist = w * 0.3;
+        } else if (p < 0.55) {  // strike: fast extension sideways
+          const w = Math.sin(((p - 0.3) / 0.25) * Math.PI / 2);
+          lift = (1.25 + (heavy ? 1.3 : 0.7)) * (1 - w) + 0.45 * w; out = 0.78 * (1 - w) + 1.55 * w; bend = -1.9 * (1 - w) - 0.05 * w; twist = 0.3 - w * 0.75;
+        } else {                // recover to the bars
+          const w = (p - 0.55) / 0.45, e2 = w * w * (3 - 2 * w);
+          lift = 0.45 + e2 * 0.8; out = 1.55 - e2 * 1.27; bend = -0.05 - e2 * 0.95; twist = -0.45 * (1 - e2);
+        }
+        a.shoulder.rotation.set(lift, 0, side * out);
+        a.elbow.rotation.set(bend, 0, 0);
+        chestY += -side * twist * 0.5;
+        chestZ += side * twist * 0.12;
       } else {
-        const k = (t - (CRASH_TIME - 0.7)) / 0.7;
-        const sx = side * 1.1 * 1.6, sz = -1.1 * Math.min(14, (r.crashSpeed || 10) * 0.35);
-        rider.position.set(sx * (1 - k), Math.abs(Math.sin(k * Math.PI * 3)) * 0.15, sz * (1 - k));
-        rider.rotation.set(0, 0, 0);
-        lean.rotation.z = -side * 1.45 * (1 - k);
+        ridePose(side, tuck);
+        // outside arm stretches, inside arm folds while hanging off
+        const s = side === inside ? -1 : 1;
+        a.shoulder.rotation.z += side * s * ah * 0.12;
+        a.elbow.rotation.x += -s * ah * 0.25;
       }
-    } else {
-      rider.position.set(0, 0, 0);
-      rider.rotation.x = 0; rider.rotation.y = 0;
     }
+    // hit: jerk and shake
+    if (r.hitFlash > 0) { chestZ += Math.sin(r.hitFlash * 30) * 0.12; chestX += r.hitFlash * 0.25; }
+    chest.rotation.set(chestX, chestY, chestZ);
+
+    // head: watch the closest rival / the punch target, otherwise look into the turn
+    let yaw = -hang * 0.45;
+    if (r.punchT > 0 && r.punchSide) yaw = -r.punchSide * 0.9;
+    else if (look != null) yaw = look;
+    state.headYaw = smooth(state.headYaw, Math.max(-1.2, Math.min(1.2, yaw)), 7, dt);
+    head.rotation.set(-tuck * 0.15 + braking * 0.1 - chestX * 0.6, state.headYaw - chestY, -chestZ * 0.5 + hang * 0.1, 'YXZ');
+
     rider.visible = !cockpit;
     if (copLights) {
       const on = Math.floor(state.t * 6) % 2;
@@ -471,7 +625,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   function dispose() {
-    body.geometry.dispose(); head.geometry.dispose();
+    rg.body.dispose(); rg.hips.dispose(); rg.head.dispose(); rg.legs[-1].dispose(); rg.legs[1].dispose();
     for (const s of [-1, 1]) arms[s].shoulder.traverse((o) => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });
     paint.dispose();
     if (copLights) copLights.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });

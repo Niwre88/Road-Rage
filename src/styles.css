@@ -25,6 +25,18 @@ button { font: inherit; color: inherit; }
 .boot-logo span { color: var(--r); margin-left: 10px; }
 .boot-bar { width: 220px; height: 4px; background: #222; border-radius: 2px; overflow: hidden; margin: auto; }
 .boot-bar i { display: block; height: 100%; width: 40%; background: var(--y); animation: boot 1s infinite ease-in-out; }
+/* determinate progress once the world build reports */
+.boot-bar i.det { width: 0; animation: none; transition: width .25s; }
+.loader { position: absolute; inset: 0; display: none; place-items: center; pointer-events: auto; z-index: 40;
+  background: radial-gradient(ellipse at 50% 45%, #1a1e27, #07080b 75%); }
+.loader.on { display: grid; animation: fade .2s; }
+.ld-box { width: min(460px, 86vw); display: flex; flex-direction: column; gap: 10px; text-align: center; }
+.ld-box small { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: .6; font-weight: 700; }
+.ld-track { font: italic 900 clamp(28px, 6vw, 44px)/1 var(--title); text-transform: uppercase; }
+.ld-bar { height: 6px; background: #23262d; border-radius: 3px; overflow: hidden; margin-top: 6px; }
+.ld-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--r), var(--y)); transition: width .25s; }
+.ld-step { font-size: 12px; opacity: .55; min-height: 1.2em; }
+.ld-tip { margin: 14px 0 0; font-size: 14px; opacity: .85; line-height: 1.4; }
 @keyframes boot { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
 
 /* ---------- menus ---------- */

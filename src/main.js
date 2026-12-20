@@ -27,7 +27,10 @@ const canvas = document.getElementById('gl');
 const uiRoot = document.getElementById('ui');
 function effectiveQuality() {
   const q = params.get('quality') || save.settings.quality;
-  return q && q !== 'auto' ? q : device.quality;
+  if (q && q !== 'auto') return q;
+  // 'auto': the detected tier, lowered once per step if a race ran too slowly on this device
+  const tiers = ['low', 'medium', 'high'];
+  return tiers[Math.max(0, tiers.indexOf(device.quality) - (save.settings.autoDrop || 0))];
 }
 let gfxQuality = effectiveQuality();
 device.fixedRes = params.has('fixedres');
@@ -55,8 +58,39 @@ rotateHint.className = 'rotate-hint';
 rotateHint.innerHTML = '<div class="phone"></div><p>Bitte Gerät quer halten</p>';
 uiRoot.appendChild(rotateHint);
 
+// ---------- loading screen ----------
+const loader = document.createElement('div');
+loader.className = 'loader';
+loader.innerHTML = '<div class="ld-box"><small>Strecke wird gebaut</small><div class="ld-track"></div><div class="ld-bar"><i></i></div><div class="ld-step"></div><p class="ld-tip"></p></div>';
+uiRoot.appendChild(loader);
+const TIPS = [
+  'Wer mitten im Schlag getroffen wird, kann seine Waffe verlieren – schnapp sie dir!',
+  'Baseballschläger, Eisenrohr und Brecheisen treffen härter, brauchen aber länger.',
+  'Leitplanken und Gegenverkehr kosten dich mehr als jeder Faustschlag.',
+  'Steht die Polizei neben dir, wenn du stürzt, wird es teuer.',
+  'Kaputte Maschine? Repariere sie in der Werkstatt, bevor es zu spät ist.',
+  'Kamera wechseln mit C oder dem Kamera-Knopf – das Cockpit ist schneller als es aussieht.',
+];
+function showLoader(title) {
+  loader.querySelector('.ld-track').textContent = title;
+  loader.querySelector('.ld-tip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+  setLoad(0, '');
+  loader.classList.add('on');
+}
+function setLoad(p, label) {
+  loader.querySelector('.ld-bar i').style.width = Math.round(p * 100) + '%';
+  loader.querySelector('.ld-step').textContent = label ? label + ' …' : '';
+}
+function hideLoader() { loader.classList.remove('on'); }
+// Builds the 3D world for a race; false if a newer build replaced it.
+async function loadWorld(r, onProgress) {
+  try { await gfx.setRace(r, onProgress); }
+  catch (e) { if (e && e.message === 'superseded') return false; throw e; }
+  return race === r;
+}
+
 // ---------- state ----------
-let mode = 'menu'; // menu | race | paused | result
+let mode = 'menu'; // menu | loading | race | paused | result
 let race = null;
 let demo = false;
 let acc = 0;
@@ -87,24 +121,48 @@ function ensureRendererQuality() {
   }
 }
 
-function startDemo() {
-  demo = true;
-  const t = TRACKS[Math.floor(Math.random() * TRACKS.length)];
-  race = newRace(t.id, true);
-  race.countdown = 0;
-  // jump a bit into the race for a lively scene
-  for (let i = 0; i < 60 * 6; i++) race.step(FIXED, aiInput(race.player, race, FIXED));
-  race.drainEvents();
-  gfx.setRace(race);
+// If the device can't hold ~25 fps even at the lowest render scale, step the 'auto' quality down for the next race.
+let slowT = 0;
+function watchPerf(dt) {
+  const { frameAvg, resScale } = gfx.perf;
+  if (frameAvg > 38 && resScale <= 0.56) slowT += dt; else slowT = Math.max(0, slowT - dt * 0.5);
+  if (slowT > 8 && !params.get('quality') && (save.settings.quality || 'auto') === 'auto' && gfxQuality !== 'low') {
+    slowT = -1e9;   // once per race
+    save.settings.autoDrop = (save.settings.autoDrop || 0) + 1;
+    persist();
+    hud.message('Grafik wird ab dem nächsten Rennen angepasst', 'small', 2.5);
+  }
 }
 
-function startRace(trackId) {
+function startDemo(onProgress) {
+  demo = true;
+  const t = TRACKS[Math.floor(Math.random() * TRACKS.length)];
+  const r = newRace(t.id, true);
+  r.countdown = 0;
+  // jump a bit into the race for a lively scene
+  for (let i = 0; i < 60 * 6; i++) r.step(FIXED, aiInput(r.player, r, FIXED));
+  r.drainEvents();
+  race = r;
+  return loadWorld(r, onProgress);
+}
+
+async function startRace(trackId) {
   ensureRendererQuality();
   lastTrackId = trackId;
   demo = false;
-  race = newRace(trackId);
-  gfx.setRace(race);
+  const r = newRace(trackId);
+  race = r;
+  mode = 'loading';
   menus.hide();
+  hud.show(false);
+  raceButtons.classList.remove('on');
+  input.setEnabled(false);
+  audio.silenceEngines();
+  audio.unlock();
+  showLoader(r.trackDef.name);
+  slowT = 0;
+  if (!(await loadWorld(r, setLoad))) return;
+  hideLoader();
   hud.show(true);
   hud.message('Bereit?', 'big', 1.2);
   mode = 'race';
@@ -194,7 +252,7 @@ function showSettings() {
       save.settings[k] = v;
       if (k === 'sound') audio.mute(!v);
       persist();
-      if (k === 'quality') { ensureRendererQuality(); startDemo(); }
+      if (k === 'quality') { save.settings.autoDrop = 0; persist(); ensureRendererQuality(); startDemo(); }
       showSettings();
     },
     reset: () => menus.confirm('Spielstand wirklich löschen?', {
@@ -289,6 +347,7 @@ function frame(now) {
       acc -= FIXED; steps++;
     }
     if (steps === 4) acc = 0;
+    if (!demo && mode === 'race') watchPerf(dt);
     if (demo) {
       race.drainEvents();
       if (race.player.finished || race.time > 150) startDemo();
@@ -316,10 +375,14 @@ window.addEventListener('keydown', unlock);
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
-// boot
-startDemo();
+// boot: the title menu waits behind the splash until the first world is built
+const boot = document.getElementById('boot');
+const bootBar = boot.querySelector('.boot-bar i');
+bootBar.classList.add('det');
 showTitle();
-document.getElementById('boot').classList.add('done');
-setTimeout(() => document.getElementById('boot').remove(), 600);
+startDemo((p) => { bootBar.style.width = Math.round(p * 100) + '%'; }).finally(() => {
+  boot.classList.add('done');
+  setTimeout(() => boot.remove(), 600);
+});
 window.__game = { get race() { return race; }, get mode() { return mode; }, get gfx() { return gfx; }, startRace, device };
 requestAnimationFrame(frame);

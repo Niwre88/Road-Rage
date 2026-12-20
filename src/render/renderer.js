@@ -35,9 +35,9 @@ export function createRenderer(canvas, device) {
     camera.updateProjectionMatrix();
   }
 
-  function disposeWorld() {
-    if (!scene) return;
-    scene.traverse((o) => {
+  let pending = null;   // a scene still being built
+  function disposeScene(sc) {
+    sc.traverse((o) => {
       if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
         if (m.userData.shared) return;
@@ -45,16 +45,37 @@ export function createRenderer(canvas, device) {
         m.dispose();
       });
     });
-    if (world?.envRT) world.envRT.dispose();
+    if (sc.userData.envRT) sc.userData.envRT.dispose();
+  }
+  function disposeWorld() {
+    if (!scene) return;
+    disposeScene(scene);
     scene = null; world = null;
   }
 
-  function setRace(race) {
+  // Builds the world in stages and yields between them so a loading bar can paint (phones take a while).
+  let buildId = 0;
+  const nextFrame = () => new Promise((res) => {
+    let done = false;
+    const go = () => { if (!done) { done = true; res(); } };
+    requestAnimationFrame(() => setTimeout(go, 0));
+    setTimeout(go, 120);   // hidden tabs get no animation frames
+  });
+  async function setRace(race, onProgress = () => {}) {
+    const id = ++buildId;
+    const step = async (p, label) => {
+      onProgress(p, label);
+      await nextFrame();
+      if (id !== buildId) throw new Error('superseded');
+    };
+    if (pending) { disposeScene(pending); pending = null; }
     disposeWorld();
+    await step(0.04, 'Himmel');
     const theme = themeOf(race.trackDef.theme);
-    scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
-    scene.background = new THREE.Color(theme.fog);
+    const ns = new THREE.Scene();
+    pending = ns;
+    ns.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
+    ns.background = new THREE.Color(theme.fog);
 
     const sky = createSky(theme, quality);
     // environment map from the sky, for glossy paint and chrome
@@ -66,16 +87,17 @@ export function createRenderer(canvas, device) {
     groundDisk.position.y = -20;
     envScene.add(groundDisk);
     const envRT = pmrem.fromScene(envScene, 0.02);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.55;
+    ns.environment = envRT.texture;
+    ns.userData.envRT = envRT;
+    ns.environmentIntensity = 0.55;
     pmrem.dispose();
 
-    scene.add(sky.mesh);
+    ns.add(sky.mesh);
     const mountains = createMountains(theme, race.trackDef.seed, quality);
-    scene.add(mountains);
+    ns.add(mountains);
 
     const hemi = new THREE.HemisphereLight(theme.hemi[0], theme.hemi[1], theme.hemi[2]);
-    scene.add(hemi);
+    ns.add(hemi);
     const sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
     sun.castShadow = quality !== 'low';
     const sm = quality === 'high' ? 2048 : 1024;
@@ -84,25 +106,36 @@ export function createRenderer(canvas, device) {
     sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.near = 1; sc.far = 500;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.04;
-    scene.add(sun, sun.target);
+    ns.add(sun, sun.target);
 
     const seed = race.trackDef.seed;
+    await step(0.14, 'Gelände');
     const terrain = createTerrainModel(race.track, theme, seed);
+    await step(0.26, 'Asphalt');
     const road = buildRoad(race.track, theme, terrain, renderer, quality);
-    scene.add(road.group);
+    ns.add(road.group);
+    await step(0.5, 'Bäume & Häuser');
     const scenery = buildScenery(race.track, theme, terrain, race.roadside, renderer, quality, race.finishS);
-    scene.add(scenery.group);
+    ns.add(scenery.group);
+    await step(0.74, 'Motorräder');
 
     // riders
     const bikes = new Map();
     for (const r of race.riders) bikes.set(r, makeBike(r));
-    world = { theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(scene), shake: 0 };
-    scene.add(...[...bikes.values()].map((b) => b.root));
-    if (!post) post = createPost(renderer, scene, camera, quality);
-    else post.setScene(scene, camera);
+    const nworld = { race, theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(ns), shake: 0 };
+    ns.add(...[...bikes.values()].map((b) => b.root));
+    await step(0.84, 'Shader');
+    // compile every program up front (in parallel where the driver allows it) so the first seconds don't stutter
+    try { await renderer.compileAsync(ns, camera); } catch (e) { /* best effort */ }
+    if (id !== buildId) throw new Error('superseded');
+    pending = null;
+    scene = ns; world = nworld;
+    if (!post) post = createPost(renderer, ns, camera, quality);
+    else post.setScene(ns, camera);
     if (post) post.setGrade(theme.grade || {});
     renderer.toneMappingExposure = theme.exposure || 1.0;
     resize();
+    onProgress(1, 'Los');
   }
 
   function makeBike(r) {
@@ -119,9 +152,23 @@ export function createRenderer(canvas, device) {
     obj.rotation.set(smp.pitch, -smp.heading - yawExtra, 0);
   }
 
+  // Head yaw (bike-local, + = left) towards the closest rider within striking-ish distance, or null.
+  function lookAt(r, race) {
+    let best = null, bd = 64;
+    const consider = (o) => {
+      if (o === r || o.state === 'crash') return;
+      const ds = o.s - r.s, dx = o.x - r.x;
+      const d = ds * ds + dx * dx * 4;
+      if (d < bd && ds > -6) { bd = d; best = Math.atan2(-dx, Math.max(0.3, ds)); }
+    };
+    for (const o of race.riders) consider(o);
+    for (const o of race.police) consider(o);
+    return best === null ? null : best - (r.yaw || 0);
+  }
+
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpV = new THREE.Vector3();
   function sync(race, dt, view = 'chase') {
-    if (!world) return;
+    if (!world || world.race !== race) return;
     const track = race.track;
     const p = race.player;
     world.player = p;
@@ -132,8 +179,8 @@ export function createRenderer(canvas, device) {
       const visible = Math.abs(r.s - p.s) < VIEW_RANGE;
       b.root.visible = visible;
       if (!visible) continue;
-      placeOnTrack(b.root, track, r.s, r.state === 'crash' ? r.x : r.x, r.state === 'crash' ? 0 : r.yaw);
-      b.update(r, dt, { cockpit: cockpit && r.isPlayer });
+      placeOnTrack(b.root, track, r.s, r.x, r.state === 'crash' ? 0 : r.yaw);
+      b.update(r, dt, { cockpit: cockpit && r.isPlayer, look: lookAt(r, race) });
     }
     // police (dynamic)
     const seenCops = new Set();
@@ -142,7 +189,7 @@ export function createRenderer(canvas, device) {
       let b = world.cops.get(c);
       if (!b) { b = makeBike(c); world.cops.set(c, b); scene.add(b.root); }
       placeOnTrack(b.root, track, c.s, c.x, c.state === 'crash' ? 0 : c.yaw);
-      b.update(c, dt);
+      b.update(c, dt, { look: lookAt(c, race) });
     }
     for (const [c, b] of world.cops) if (!seenCops.has(c)) { scene.remove(b.root); b.dispose(); world.cops.delete(c); }
     // cars
@@ -227,6 +274,7 @@ export function createRenderer(canvas, device) {
   return {
     renderer, camera, setRace, sync, render, resize, quality,
     get scene() { return scene; },
+    get perf() { return { frameAvg, resScale }; },
     shake(v) { if (world) world.shake = Math.max(world.shake, v); },
     puff(kind, race, rider) { if (world) world.particles.emit(kind, race.track, rider); },
     dispose() { disposeWorld(); if (post) { post.dispose(); post = null; } },
