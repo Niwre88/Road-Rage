@@ -2,7 +2,7 @@
 import { buildTrack } from '../track/track.js';
 import { makeSegments, RIVALS, BIKES } from '../core/data.js';
 import { mulberry32 } from '../core/rng.js';
-import { createRider, stepRider, topSpeedOf } from './rider.js';
+import { createRider, stepRider, topSpeedOf, PUNCH_TIME, PUNCH_WINDUP } from './rider.js';
 import { resolvePunch, crash, updateCrash, RIVAL_WEAPONS } from './combat.js';
 
 // Light weapons early, heavy ones (pipe, crowbar) become common later.
@@ -67,6 +67,172 @@ export class Race {
     }
     this.traffic = traffic ? new Traffic(rng, { density: 5 + level * 1.6, trackLength: this.finishS }) : null;
     if (this.traffic) this.traffic.update(0, this.player.s);
+    // online: null (offline) | 'host' (authoritative) | 'client' (simulates only its own rider)
+    this.net = null;
+    this.outbox = [];
+    this.hold = false;
+  }
+
+  // ---------- online races ----------
+  byId(id) { return this.riders.find((r) => r.id === id) || this.police.find((r) => r.id === id) || null; }
+
+  // A grid slot driven by a person instead of the AI.
+  makeHuman(id, { name, bike, color }) {
+    const r = this.byId(id);
+    r.ai = null; r.weapon = null; r.human = true;
+    r.name = name; r.bike = bike; r.color = color;
+    return r;
+  }
+
+  // Which rider this machine controls (the camera, HUD and input follow it).
+  setLocal(id) {
+    for (const r of this.riders) r.isPlayer = r.id === id;
+    this.player = this.byId(id);
+    this.player.puppet = false;
+  }
+
+  // Riders whose movement comes from the network.
+  setPuppet(r, on = true) { r.puppet = on; if (on) r.ai = null; }
+
+  // Network state for a puppet: it dead-reckons from here and eases towards it.
+  netUpdate(r, st, lock = false) {
+    r.net = { s: st.s, x: st.x, speed: st.speed, age: 0 };
+    if (Math.abs(st.s - r.s) > 25 || !r.netInit) { r.s = st.s; r.x = st.x; r.netInit = true; }
+    r.speed = st.speed; r.vx = st.vx ?? r.vx; r.lean = st.lean ?? r.lean; r.yaw = st.yaw ?? r.yaw;
+    if (r.netLockT > 0 && !lock) return;   // the host just changed this rider (hit, crash, weapon): wait for the client to catch up
+    if (st.state !== undefined) {
+      const was = r.state;
+      r.state = st.state;
+      if (st.state === 'crash') {
+        r.crashT = st.crashT; r.crashSide = st.crashSide; r.crashSpeed = st.crashSpeed;
+        if (was !== 'crash' && this.net === 'client') this.emit('crash', { rider: r, cause: 'net' });
+      }
+    }
+    if (st.health !== undefined) r.health = st.health;
+    if (st.weapon !== undefined) r.weapon = st.weapon;
+    if (st.bikeDamage !== undefined) r.bikeDamage = st.bikeDamage;
+    if (st.knockouts !== undefined) r.knockouts = st.knockouts;
+    if (st.finished !== undefined && st.finished && !r.finished) { r.finished = true; r.finishTime = st.finishTime; r.place = st.place || r.place; }
+    if (st.hitFlash) r.hitFlash = Math.max(r.hitFlash, st.hitFlash);
+    // punches: the animation starts when the network says so (the host resolves the hit itself)
+    if (st.punchT > 0 && r.punchT <= 0 && st.punchSide) {
+      r.punchT = st.punchT; r.punchSide = st.punchSide; r.punchStarted = true; r.punchWind = 0;
+    }
+  }
+
+  // A punch thrown by a remote person (host side): resolved like any other once the wind-up is over.
+  netPunch(r, side) {
+    if (r.state !== 'ride' || r.punchT > 0) return;
+    r.punchT = PUNCH_TIME; r.punchWind = PUNCH_WINDUP; r.punchSide = side; r.punchStarted = true;
+  }
+
+  stepPuppet(r, dt) {
+    r.punchReady = false;
+    r.lastHitT += dt;
+    r.hitFlash = Math.max(0, r.hitFlash - dt);
+    r.wobble = Math.max(0, r.wobble - dt * 1.5);
+    r.netLockT = Math.max(0, (r.netLockT || 0) - dt);
+    if (r.state === 'crash') r.crashT += dt;
+    r.s += r.speed * dt;
+    if (r.net) {
+      r.net.age += dt;
+      const ts = r.net.s + r.net.speed * Math.min(r.net.age, 0.5);
+      r.s += (ts - r.s) * Math.min(1, 6 * dt);
+      r.x += (r.net.x - r.x) * Math.min(1, 10 * dt);
+    }
+    if (r.punchT > 0) {
+      r.punchT = Math.max(0, r.punchT - dt);
+      if (r.punchWind > 0) { r.punchWind -= dt; if (r.punchWind <= 0) r.punchReady = true; }
+      if (r.punchT === 0) r.punchSide = 0;
+    }
+  }
+
+  // Positions people drive at: traffic is kept around each of them.
+  focusS() {
+    if (!this.net) return this.player.s;
+    return this.riders.filter((r) => r.human || r.isPlayer).map((r) => r.s);
+  }
+
+  // Host: everything a client needs to draw the race.
+  snapshot() {
+    const R = (v) => Math.round(v * 100) / 100;
+    const rider = (r) => ({
+      id: r.id, s: R(r.s), x: R(r.x), speed: R(r.speed), vx: R(r.vx), lean: R(r.lean), yaw: R(r.yaw),
+      state: r.state, crashT: R(r.crashT), crashSide: r.crashSide || 0, crashSpeed: R(r.crashSpeed || 0),
+      punchT: R(r.punchT), punchSide: r.punchSide, weapon: r.weapon, health: Math.round(r.health),
+      finished: r.finished, finishTime: R(r.finishTime), place: r.place, hitFlash: R(r.hitFlash), knockouts: r.knockouts,
+    });
+    return {
+      t: 'snap', time: R(this.time), countdown: R(this.countdown),
+      riders: this.riders.map(rider),
+      cops: this.police.map(rider),
+      cars: this.traffic ? this.traffic.cars.map((c) => ({ id: c.id, kind: c.kind, color: c.color, s: R(c.s), x: R(c.x), dir: c.dir, speed: R(c.speed), len: c.len, width: c.width })) : [],
+    };
+  }
+
+  // Client: take the host's view of everyone except ourselves.
+  applySnapshot(m) {
+    if (m.countdown > 0 && this.countdown > 0 && Math.abs(m.countdown - this.countdown) > 0.15) this.countdown = m.countdown;
+    for (const st of m.riders) {
+      const r = this.byId(st.id);
+      if (!r) continue;
+      if (r === this.player) { if (st.place) r.place = st.place; continue; }
+      this.netUpdate(r, st, true);
+    }
+    // police come and go
+    const seen = new Set();
+    for (const st of m.cops) {
+      seen.add(st.id);
+      let c = this.police.find((o) => o.id === st.id);
+      if (!c) {
+        c = createRider({ id: st.id, name: 'Polizei', bike: BIKES[Math.min(BIKES.length - 1, this.level)], s: st.s, x: st.x, color: 0x1d3c8f });
+        c.isCop = true; c.weapon = 'baton'; c.puppet = true;
+        this.police.push(c);
+        if (Math.abs(st.s - this.player.s) < 300) this.emit('cop', { rider: c });
+      }
+      this.netUpdate(c, st, true);
+    }
+    this.police = this.police.filter((c) => seen.has(c.id));
+    // traffic: keep the objects (the renderer keys cars by id), ease them towards the host's
+    if (this.traffic) {
+      const old = new Map(this.traffic.cars.map((c) => [c.id, c]));
+      this.traffic.cars = m.cars.map((n) => {
+        const c = old.get(n.id);
+        if (!c) return { ...n, lane: n.x, baseSpeed: n.speed, honkT: 0, brakeT: 0, netS: n.s, netAge: 0 };
+        c.netS = n.s; c.netAge = 0; c.speed = n.speed; c.x = n.x;
+        return c;
+      });
+    }
+  }
+
+  // Client: what the host needs to know about our rider.
+  localState() {
+    const p = this.player, R = (v) => Math.round(v * 100) / 100;
+    return {
+      t: 'st', s: R(p.s), x: R(p.x), speed: R(p.speed), vx: R(p.vx), lean: R(p.lean), yaw: R(p.yaw),
+      state: p.state, crashT: R(p.crashT), crashSide: p.crashSide || 0, crashSpeed: R(p.crashSpeed || 0),
+      health: Math.round(p.health), weapon: p.weapon, bikeDamage: Math.round(p.bikeDamage), knockouts: p.knockouts,
+      finished: p.finished, finishTime: R(p.finishTime), place: p.place, hitFlash: R(p.hitFlash),
+    };
+  }
+
+  // Client: a hit the host resolved.
+  applyNetHit(m) {
+    const a = this.byId(m.a), b = this.byId(m.b);
+    if (!a || !b) return;
+    if (b === this.player) {
+      b.health = m.ko ? 0 : Math.max(1, b.health - m.dmg);
+      b.lastHitT = 0; b.hitFlash = 0.3;
+      b.vx += m.side * 2.6;
+      b.wobble = Math.min(1, b.wobble + 0.6);
+      if (m.ko) crash(b, 'knockout', m.side);
+      if (m.taken) b.weapon = null;
+    } else b.hitFlash = 0.3;
+    if (a === this.player) {
+      if (m.ko) a.knockouts++;
+      if (m.taken) a.weapon = m.taken;
+    }
+    this.emit('hit', { attacker: a, target: b, damage: m.dmg, knockedOut: m.ko, weaponTaken: m.taken || null, weapon: m.taken || a.weapon });
   }
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
@@ -116,6 +282,7 @@ export class Race {
   }
 
   step(dt, playerInput) {
+    if (this.hold) return;   // online: waiting until everyone has loaded
     if (this.countdown > 0) {
       this.countdown -= dt;
       const c = Math.ceil(this.countdown);
@@ -128,6 +295,12 @@ export class Race {
     const all = this.police.length ? [...this.riders, ...this.police] : this.riders;
 
     for (const r of all) {
+      if (r.puppet) {
+        this.stepPuppet(r, dt);
+        if (r.punchStarted) { r.punchStarted = false; this.emit('swing', { rider: r, side: r.punchSide }); }
+        if (r.punchReady && this.net === 'host') this.resolveHit(r, all);
+        continue;
+      }
       if (r.state === 'crash') {
         if (updateCrash(r, track, dt) && r.isPlayer) this.emit('remount', { rider: r });
       } else {
@@ -135,11 +308,11 @@ export class Race {
         if (r.isPlayer) input = this.result ? this.playerAutopilot() : playerInput;
         else input = aiInput(r, this, dt);
         stepRider(r, input, track, dt);
-        if (r.punchStarted) this.emit('swing', { rider: r, side: r.punchSide });
-        if (r.punchReady) {
-          const hit = resolvePunch(r, r.punchSide, all, this.rng);
-          if (hit) this.emit('hit', { attacker: r, ...hit });
+        if (r.punchStarted) {
+          this.emit('swing', { rider: r, side: r.punchSide });
+          if (this.net === 'client' && r.isPlayer) this.outbox.push({ t: 'punch', side: r.punchSide });
         }
+        if (r.punchReady && this.net !== 'client') this.resolveHit(r, all);
         // Guard rails
         const side = r.x > 0 ? 1 : -1;
         const railX = track.halfWidth + RAIL_X;
@@ -166,13 +339,16 @@ export class Race {
 
     this.collideRiders(all);
     if (this.traffic) {
-      this.traffic.update(dt, this.player.s);
+      if (this.net === 'client') this.stepNetCars(dt);
+      else this.traffic.update(dt, this.focusS());
       this.collideTraffic(all);
     }
-    this.updatePolice(dt);
+    if (this.net === 'client') this.updateSiren();
+    else this.updatePolice(dt);
 
     // Finish line
     for (const r of this.riders) {
+      if (this.net === 'client' && r.puppet) continue;   // the host says who finished
       if (!r.finished && r.s >= this.finishS) {
         r.finished = true;
         r.finishTime = this.time;
@@ -198,6 +374,36 @@ export class Race {
     }
   }
 
+  resolveHit(r, all) {
+    const hit = resolvePunch(r, r.punchSide, all, this.rng);
+    if (!hit) return;
+    this.emit('hit', { attacker: r, ...hit });
+    if (this.net === 'host') {
+      if (hit.target.puppet) hit.target.netLockT = 0.6;
+      if (r.puppet && hit.weaponTaken) r.netLockT = 0.6;
+      this.outbox.push({ t: 'hit', a: r.id, b: hit.target.id, dmg: hit.damage, side: r.punchSide, ko: hit.knockedOut, taken: hit.weaponTaken || null });
+    }
+  }
+
+  stepNetCars(dt) {
+    for (const c of this.traffic.cars) {
+      c.s += c.dir * c.speed * dt;
+      if (c.netS !== undefined) {
+        c.netAge += dt;
+        const ts = c.netS + c.dir * c.speed * Math.min(c.netAge, 0.5);
+        c.s += (ts - c.s) * Math.min(1, 5 * dt);
+      }
+      c.honkT = Math.max(0, (c.honkT || 0) - dt);
+      if (c.brakeT > 0) c.brakeT -= dt;
+    }
+  }
+
+  updateSiren() {
+    const p = this.player;
+    const near = this.police.some((c) => Math.abs(c.s - p.s) < 140 && c.state !== 'crash');
+    if (near !== this.sirenOn) { this.sirenOn = near; this.emit('siren', { on: near }); }
+  }
+
   collideRiders(all) {
     for (let i = 0; i < all.length; i++) {
       const a = all[i];
@@ -208,8 +414,8 @@ export class Race {
         const ds = b.s - a.s, dx = b.x - a.x;
         if (Math.abs(ds) < 1.9 && Math.abs(dx) < 0.85) {
           const push = (0.85 - Math.abs(dx)) * 0.5 * (dx >= 0 ? 1 : -1);
-          a.x -= push; b.x += push;
-          a.vx -= push * 4; b.vx += push * 4;
+          if (!a.puppet) { a.x -= push; a.vx -= push * 4; }
+          if (!b.puppet) { b.x += push; b.vx += push * 4; }
           // the one behind loses a bit of speed
           if (ds > 0) a.speed *= 0.985; else b.speed *= 0.985;
           if (a.isPlayer || b.isPlayer) this.emit('bump', { a, b });
@@ -221,7 +427,7 @@ export class Race {
   collideTraffic(all) {
     for (const c of this.traffic.cars) {
       for (const r of all) {
-        if (r.state === 'crash') continue;
+        if (r.state === 'crash' || r.puppet) continue;
         const ds = Math.abs(r.s - c.s), dx = Math.abs(r.x - c.x);
         if (ds < c.len / 2 + 0.9 && dx < c.width / 2 + 0.35) {
           crash(r, 'car', r.x >= c.x ? 1 : -1);

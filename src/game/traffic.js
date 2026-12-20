@@ -44,19 +44,29 @@ export class Traffic {
     return car;
   }
 
-  fill(focusS) {
+  // focus: the player's s, or a list of them (online races keep traffic around every person)
+  fill(focus) {
+    const list = Array.isArray(focus) ? focus : [focus];
+    for (const f of list) this.fillAround(f, list);
+  }
+
+  fillAround(focusS, list) {
     const want = Math.round(this.density * (BEHIND + AHEAD) / 1000);
+    const near = () => this.cars.filter((c) => c.s > focusS - BEHIND && c.s < focusS + AHEAD + 100).length;
     let guard = 0;
-    while (this.cars.length < want && guard++ < 100) {
+    while (near() < want && guard++ < 100) {
       const dir = this.rng() < 0.5 ? 1 : -1;
       const s = randRange(this.rng, focusS + 120, focusS + AHEAD);
+      // don't pop cars into view of someone else
+      if (list.length > 1 && list.some((o) => o !== focusS && Math.abs(s - o) < 120)) continue;
       if (s > this.trackLength - 30 || s < 30) continue;
       if (this.cars.some((c) => Math.abs(c.s - s) < 22)) continue;
       this.spawn(s, dir);
     }
   }
 
-  update(dt, focusS) {
+  update(dt, focus) {
+    const list = Array.isArray(focus) ? focus : [focus];
     for (const c of this.cars) {
       // keep distance to the car in front in the same lane
       let target = c.baseSpeed;
@@ -71,7 +81,7 @@ export class Traffic {
       c.honkT = Math.max(0, c.honkT - dt);
     }
     // recycle cars that fell out of the window
-    this.cars = this.cars.filter((c) => c.s > focusS - BEHIND && c.s < focusS + AHEAD + 100 && c.s > 0 && c.s < this.trackLength);
-    this.fill(focusS);
+    this.cars = this.cars.filter((c) => c.s > 0 && c.s < this.trackLength && list.some((f) => c.s > f - BEHIND && c.s < f + AHEAD + 100));
+    this.fill(list);
   }
 }

@@ -34,6 +34,7 @@ export function createInput(device, root, getSettings) {
 
   const ACTION_KEYS = { KeyC: 'camera', KeyP: 'pause', Escape: 'pause', KeyM: 'mute' };
   window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;   // typing a name or room code
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     if (!e.repeat && ACTION_KEYS[e.code]) actions.push(ACTION_KEYS[e.code]);
     keys.add(e.code);

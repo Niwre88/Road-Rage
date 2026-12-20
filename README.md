@@ -8,6 +8,9 @@ Motorrad-Kampfrennen im Browser – 3D-Grafik mit Three.js, läuft auf iPhone, A
 - 5 Strecken (Grünland, Küste, Canyon, Waldpass, Abendroute) × 5 Level
 - Preisgeld, Garage mit 6 Motorrädern, Reparaturen, Speicherstand im Browser
 - Steuerung wird automatisch erkannt: Touch (Lenkfeld oder Neigen, Auto-Gas), Tastatur, Gamepad
+- **Online-Rennen mit Freunden**: Raum erstellen, 4-stelligen Code oder Einladungslink teilen, bis zu 6 Personen, freie Plätze fahren KI-Gegner
+- Lebendige Fahrer: legen sich in die Kurve, Knie raus, ducken sich bei Tempo, drehen den Kopf zum Gegner; Stürze mit Überschlag und Rutschen
+- Ladebalken beim Streckenaufbau; schafft ein Gerät keine ~25 fps, wird die Grafik (bei „Auto“) fürs nächste Rennen eine Stufe reduziert
 - Sound komplett synthetisch (WebAudio), keine externen Dateien
 
 ## Steuerung
@@ -22,6 +25,14 @@ Motorrad-Kampfrennen im Browser – 3D-Grafik mit Three.js, läuft auf iPhone, A
 | M | Ton an/aus |
 
 Am Handy: links das Lenkfeld, rechts GAS, BREMSE und die beiden Faust-Tasten. Am besten im Querformat spielen.
+
+## Online-Rennen
+
+Verbindung direkt von Browser zu Browser (WebRTC über [PeerJS](https://peerjs.com/)). Zum Vermitteln dient der kostenlose öffentliche PeerJS-Server, ein Konto ist nicht nötig. Der Host rechnet die KI, den Verkehr, die Polizei und alle Treffer; jedes Gerät steuert seinen eigenen Fahrer selbst, damit es sich ohne Verzögerung fährt.
+
+- Strenge Firmen-WLANs oder VPNs können Direktverbindungen blockieren – dann über mobile Daten probieren.
+- Der Host sollte das Spiel im Vordergrund lassen; ein Tab im Hintergrund hält das Rennen für alle an.
+- Lokal testen mit eigenem Vermittlungsserver: `npx peerjs --port 9000` und die Seite mit `?peerserver=127.0.0.1:9000` öffnen.
 
 ## Entwickeln
 

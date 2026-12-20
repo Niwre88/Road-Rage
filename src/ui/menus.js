@@ -49,6 +49,7 @@ export function createMenus(root, device) {
         ${save.champion ? '<div class="champ">🏆 Champion! Alle Level gewonnen</div>' : ''}
         <div class="menu-buttons">
           <button class="btn primary big" data-action="race">Rennen fahren</button>
+          <button class="btn online-btn" data-action="online">Online mit Freunden</button>
           <button class="btn" data-action="garage">Garage</button>
           <button class="btn" data-action="settings">Einstellungen</button>
           <button class="btn" data-action="help">Steuerung</button>
@@ -158,6 +159,7 @@ export function createMenus(root, device) {
           <li>Achtung vor Gegenverkehr, Leitplanken und Bäumen – jeder Sturz beschädigt dein Motorrad. Bei 0% Zustand ist es ein Totalschaden.</li>
           <li>Ab Level 2 ist die <b>Polizei</b> unterwegs. Liegst du am Boden, während sie in der Nähe ist: verhaftet und Strafe zahlen!</li>
           <li>Platz 1–3 bringt Preisgeld. Kauf dir in der Garage schnellere Motorräder.</li>
+          <li><b>Online mit Freunden:</b> Einer erstellt einen Raum und teilt den Code oder Link, die anderen treten bei. Jeder fährt mit seinem eigenen Motorrad, freie Plätze fahren KI-Gegner. Online-Rennen ändern deinen Spielstand nicht.</li>
         </ul>
       </div>`, on);
   }
@@ -221,5 +223,70 @@ export function createMenus(root, device) {
     show(`<div class="screen narrow"><h2>${esc(text)}</h2><div class="menu-buttons row"><button class="btn primary" data-action="ok">OK</button></div></div>`, on, 'dim');
   }
 
-  return { title, tracks, garage, settings, help, pause, results, confirm, notice, hide, el };
+  // ---------- online ----------
+  function online(st, on) {
+    show(`
+      <div class="screen narrow online">
+        <div class="head"><button class="btn back" data-action="back">← Zurück</button><h2>Online-Rennen</h2></div>
+        <p class="sub">Fahrt gegeneinander – jeder auf seinem Gerät. Einer erstellt einen Raum, die anderen geben den Code ein.</p>
+        <label class="field"><small>Dein Name</small><input id="on-name" maxlength="14" autocomplete="nickname" value="${esc(st.name)}"></label>
+        <div class="online-split">
+          <div class="panel">
+            <b>Raum erstellen</b>
+            <small>Du bist Host, wählst die Strecke und startest.</small>
+            <button class="btn primary" data-action="host" ${st.busy ? 'disabled' : ''}>Raum erstellen</button>
+          </div>
+          <div class="panel">
+            <b>Raum beitreten</b>
+            <input id="on-code" class="code-input" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(st.code || '')}">
+            <button class="btn primary" data-action="join" ${st.busy ? 'disabled' : ''}>Beitreten</button>
+          </div>
+        </div>
+        ${st.busy ? `<p class="hint">${esc(st.busy)}</p>` : ''}
+        ${st.error ? `<p class="error">${esc(st.error)}</p>` : ''}
+        <p class="hint">Verbindung direkt von Gerät zu Gerät. In strengen Firmen-WLANs kann das blockiert sein – dann über mobile Daten probieren.</p>
+      </div>`, on, 'dim');
+  }
+
+  function lobby(st, on) {
+    const players = st.players.map((p) => `<li><i class="dot" style="background:${hex(p.color)}"></i><b>${esc(p.name)}</b><small>${esc(bikeById(p.bikeId).name)}</small>${p.id === 0 ? '<em>Host</em>' : ''}${p.id === st.myId ? '<em class="me">Du</em>' : ''}</li>`).join('');
+    const tracks = TRACKS.map((t) => `<button class="chip ${t.id === st.trackId ? 'on' : ''}" data-action="${st.isHost ? 'track' : ''}" data-arg="${t.id}" ${st.isHost ? '' : 'disabled'}>${esc(t.name)}</button>`).join('');
+    show(`
+      <div class="screen narrow online">
+        <div class="head"><button class="btn back" data-action="leave">← Verlassen</button><h2>Lobby</h2></div>
+        <div class="room-code"><small>Raumcode</small><b>${esc(st.code)}</b>
+          <button class="btn small" data-action="share">${st.copied ? '✓ Link kopiert' : 'Einladungslink teilen'}</button></div>
+        <ul class="players">${players}</ul>
+        <div><small class="lbl">Strecke</small><div class="chips">${tracks}</div></div>
+        ${st.isHost
+          ? `<button class="btn primary big" data-action="start">Rennen starten</button>
+             <p class="hint">${st.players.length < 2 ? 'Warte auf Mitspieler – oder starte allein gegen die KI.' : 'Freie Startplätze fahren KI-Gegner.'}</p>`
+          : '<p class="hint wait">Warte, bis der Host das Rennen startet …</p>'}
+        ${st.error ? `<p class="error">${esc(st.error)}</p>` : ''}
+      </div>`, on, 'dim');
+  }
+
+  function onlineResults(race, isHost, on) {
+    const st = race.standings();
+    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+    const me = race.player;
+    const place = st.indexOf(me) + 1;
+    const rows = st.map((r, i) => {
+      const gap = Math.max(0, race.finishS - r.s);
+      const t = r.finished ? fmt(r.finishTime) : `noch ${Math.round(gap)} m`;
+      return `<tr class="${r === me ? 'me' : ''}"><td>${i + 1}.</td><td><i class="dot" style="background:${hex(r.color)}"></i>${esc(r.name)}${r.human ? ' 👤' : ''}</td><td>${esc(r.bike.name)}</td><td>${t}</td></tr>`;
+    }).join('');
+    show(`
+      <div class="screen results">
+        <h1 class="${place <= 3 ? 'good' : ''}">${race.result?.busted ? 'VERHAFTET!' : place + '. PLATZ'}</h1>
+        <p class="sub">${esc(race.trackDef.name)} · Online-Rennen</p>
+        <table class="standings">${rows}</table>
+        <div class="menu-buttons row">
+          ${isHost ? '<button class="btn primary big" data-action="lobby">Zurück zur Lobby</button>' : '<p class="hint wait">Warte auf den Host …</p>'}
+          <button class="btn" data-action="leave">Verlassen</button>
+        </div>
+      </div>`, on, 'dim');
+  }
+
+  return { title, tracks, garage, settings, help, pause, results, confirm, notice, online, lobby, onlineResults, hide, el };
 }

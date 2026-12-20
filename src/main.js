@@ -10,6 +10,7 @@ import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menus.js';
 import { WEAPON_NAMES, WEAPON_ICONS, WEAPONS } from './game/combat.js';
+import { buildOnlineRace, HUMAN_COLORS, SEND_HZ, normalizeCode } from './net/online.js';
 
 const FIXED = 1 / 60;
 const IDLE = { throttle: 0, brake: 0, steer: 0, punch: 0 };
@@ -90,7 +91,7 @@ async function loadWorld(r, onProgress) {
 }
 
 // ---------- state ----------
-let mode = 'menu'; // menu | loading | race | paused | result
+let mode = 'menu'; // menu | lobby | loading | race | paused | result
 let race = null;
 let demo = false;
 let acc = 0;
@@ -146,11 +147,15 @@ function startDemo(onProgress) {
   return loadWorld(r, onProgress);
 }
 
-async function startRace(trackId) {
-  ensureRendererQuality();
+function startRace(trackId) {
   lastTrackId = trackId;
+  return launchRace(newRace(trackId));
+}
+
+// Shows the loading screen, builds the world, then hands over to the countdown.
+async function launchRace(r) {
+  ensureRendererQuality();
   demo = false;
-  const r = newRace(trackId);
   race = r;
   mode = 'loading';
   menus.hide();
@@ -161,10 +166,11 @@ async function startRace(trackId) {
   audio.unlock();
   showLoader(r.trackDef.name);
   slowT = 0;
-  if (!(await loadWorld(r, setLoad))) return;
+  if (!(await loadWorld(r, setLoad))) return false;
   hideLoader();
   hud.show(true);
-  hud.message('Bereit?', 'big', 1.2);
+  if (r.hold) hud.message('Warte auf die anderen …', '', 60);
+  else hud.message('Bereit?', 'big', 1.2);
   mode = 'race';
   acc = 0;
   resultTimer = 0;
@@ -173,10 +179,12 @@ async function startRace(trackId) {
   input.enableTilt(device.touch && save.settings.touchLayout === 'tilt');
   raceButtons.classList.add('on');
   audio.unlock();
+  return true;
 }
 
 function pauseGame() {
   if (mode !== 'race') return;
+  if (race.online) { askLeaveOnline(); return; }   // an online race can't be paused for everyone
   mode = 'paused';
   input.setEnabled(false);
   audio.silenceEngines();
@@ -213,11 +221,220 @@ function goMenu() {
   showTitle();
 }
 
+// ---------- online races ----------
+let net = null;   // { role, link, myId, code, players, trackId, inRace, sendT, ready, hostLoaded }
+const onlineState = { name: save.settings.name || '', code: normalizeCode(params.get('room') || ''), busy: '', error: '' };
+const colorOf = (id) => HUMAN_COLORS[id % HUMAN_COLORS.length];
+const cleanName = (n) => String(n || '').replace(/[<>&"]/g, '').trim().slice(0, 14) || 'Fahrer';
+const okNum = (m, ...k) => k.every((x) => Number.isFinite(m[x]));
+
+function showOnline() {
+  mode = 'menu';
+  menus.online(onlineState, {
+    back: () => { click(); onlineState.error = ''; showTitle(); },
+    host: () => { click(); readName(); startHosting(); },
+    join: () => { click(); readName(); onlineState.code = normalizeCode(menus.el.querySelector('#on-code').value); startJoining(); },
+  });
+}
+function readName() {
+  onlineState.name = cleanName(menus.el.querySelector('#on-name')?.value);
+  save.settings.name = onlineState.name;
+  persist();
+}
+// PeerJS is only fetched when someone actually goes online.
+const loadTransport = () => import('./net/transport.js').catch(() => { throw new Error('Online-Modul konnte nicht geladen werden. Internetverbindung prüfen.'); });
+const me = () => ({ name: onlineState.name || 'Fahrer', bikeId: save.bikeId });
+
+async function startHosting() {
+  onlineState.busy = 'Raum wird erstellt …'; onlineState.error = ''; showOnline();
+  try {
+    const { hostRoom } = await loadTransport();
+    const link = await hostRoom({
+      canJoin: () => !net?.inRace,
+      join: (id, hello) => {
+        net.players.push({ id, name: cleanName(hello.name), bikeId: bikeById(hello.bikeId).id, color: colorOf(id) });
+        audio.sfx('click');
+        lobbyChanged();
+      },
+      leave: (id) => {
+        const p = net?.players.find((o) => o.id === id);
+        if (!net || !p) return;
+        net.players = net.players.filter((o) => o.id !== id);
+        net.ready.delete(id);
+        if (net.inRace && race.online) { aiTakeover(id); hud.message(`${p.name} ist raus – die KI übernimmt`, '', 2); maybeGo(); }
+        lobbyChanged();
+      },
+      message: hostMessage,
+      error: (t) => { onlineState.error = t; if (mode === 'lobby') showLobby(); },
+    });
+    net = { role: 'host', link, myId: 0, code: link.code, trackId: lastTrackId, players: [{ id: 0, ...me(), color: colorOf(0) }], inRace: false, sendT: 0, ready: new Set() };
+    onlineState.busy = '';
+    showLobby();
+  } catch (e) {
+    onlineState.busy = ''; onlineState.error = e.message; showOnline();
+  }
+}
+
+async function startJoining() {
+  if (onlineState.code.length !== 4) { onlineState.error = 'Bitte den 4-stelligen Raumcode eingeben.'; showOnline(); return; }
+  onlineState.busy = 'Verbinde mit Raum ' + onlineState.code + ' …'; onlineState.error = ''; showOnline();
+  try {
+    const { joinRoom } = await loadTransport();
+    const link = await joinRoom(onlineState.code, me(), { message: clientMessage, close: onlineLost });
+    net = { role: 'client', link, myId: link.id, code: link.code, players: [], trackId: null, inRace: false, sendT: 0 };
+    onlineState.busy = '';
+    showLobby();
+  } catch (e) {
+    onlineState.busy = ''; onlineState.error = e.message; showOnline();
+  }
+}
+
+let copiedT = 0;
+function showLobby() {
+  if (!net) return;
+  mode = 'lobby';
+  menus.lobby({ code: net.code, isHost: net.role === 'host', players: net.players, trackId: net.trackId, myId: net.myId, error: onlineState.error, copied: Date.now() - copiedT < 2500 }, {
+    leave: () => { click(); leaveOnline(); },
+    track: (id) => { click(); net.trackId = id; lobbyChanged(); },
+    start: () => { click(); hostStart(); },
+    share: () => { click(); shareRoom(); },
+  });
+}
+function lobbyChanged() {
+  if (!net) return;
+  if (net.role === 'host') net.link.broadcast({ t: 'lobby', players: net.players, trackId: net.trackId });
+  if (mode === 'lobby') showLobby();
+}
+async function shareRoom() {
+  const url = location.origin + location.pathname + '?room=' + net.code;
+  const text = `Road Rage – fahr gegen mich! Raumcode ${net.code}`;
+  try {
+    if (navigator.share && device.touch) { await navigator.share({ title: 'Road Rage', text, url }); return; }
+    await navigator.clipboard.writeText(url);
+    copiedT = Date.now();
+  } catch { /* cancelled or not allowed */ }
+  if (mode === 'lobby') showLobby();
+}
+
+function hostMessage(id, m) {
+  if (!net) return;
+  const r = race && race.online && net.inRace ? race.byId(id) : null;
+  if (m.t === 'st' && r && r.puppet && okNum(m, 's', 'x', 'speed')) race.netUpdate(r, m);
+  else if (m.t === 'punch' && r && r.puppet) race.netPunch(r, m.side > 0 ? 1 : -1);
+  else if (m.t === 'ready') { net.ready.add(id); maybeGo(); }
+}
+function clientMessage(m) {
+  if (!net) return;
+  const live = race && race.online && net.inRace;
+  switch (m.t) {
+    case 'lobby':
+      net.players = m.players.map((p) => ({ ...p, name: cleanName(p.name) }));
+      net.trackId = m.trackId;
+      if (mode === 'lobby') showLobby();
+      break;
+    case 'start': startOnlineRace(m.cfg); break;
+    case 'go': if (live) race.hold = false; break;
+    case 'snap': if (live) race.applySnapshot(m); break;
+    case 'hit': if (live) race.applyNetHit(m); break;
+    case 'back': backToLobby(); break;
+  }
+}
+
+function hostStart() {
+  const cfg = { trackId: net.trackId, seed: (Date.now() % 100000) | 0, level: save.level, humans: net.players.map((p) => ({ id: p.id, name: p.name, bikeId: p.bikeId })) };
+  net.ready = new Set();
+  net.hostLoaded = false;
+  net.link.broadcast({ t: 'start', cfg });
+  startOnlineRace(cfg);
+}
+async function startOnlineRace(cfg) {
+  net.inRace = true;
+  net.sendT = 0;
+  const r = buildOnlineRace(cfg, net.myId, net.role);
+  r.hold = true;
+  if (!(await launchRace(r)) || !net) return;
+  if (net.role === 'client') net.link.send({ t: 'ready' });
+  else {
+    net.hostLoaded = true;
+    clearTimeout(net.goTimer);
+    net.goTimer = setTimeout(() => forceGo(), 25000);   // don't wait forever for a slow phone
+    maybeGo();
+  }
+}
+function maybeGo() {
+  if (!net || net.role !== 'host' || !net.hostLoaded || !race.hold) return;
+  if (net.players.every((p) => p.id === 0 || net.ready.has(p.id))) forceGo();
+}
+function forceGo() {
+  if (!net || !race || !race.online || !race.hold) return;
+  clearTimeout(net.goTimer);
+  race.hold = false;
+  net.link.broadcast({ t: 'go' });
+}
+function aiTakeover(id) {
+  const r = race.byId(id);
+  if (!r) return;
+  race.setPuppet(r, false);
+  r.human = false;
+  r.ai = makeBrain({ skill: 0.8, aggression: 0.6 }, race.rng);
+}
+function netTick(dt) {
+  net.sendT -= dt;
+  const out = race.outbox.splice(0);
+  if (net.role === 'host') {
+    for (const m of out) net.link.broadcast(m);
+    if (net.sendT <= 0) { net.sendT = 1 / SEND_HZ; net.link.broadcast(race.snapshot()); }
+  } else {
+    for (const m of out) net.link.send(m);
+    if (net.sendT <= 0 && !race.hold) { net.sendT = 1 / SEND_HZ; net.link.send(race.localState()); }
+  }
+}
+function backToLobby() {
+  if (!net) return;
+  net.inRace = false;
+  clearTimeout(net.goTimer);
+  input.setEnabled(false);
+  hud.show(false);
+  hideLoader();
+  raceButtons.classList.remove('on');
+  audio.silenceEngines();
+  audio.siren(false);
+  startDemo();
+  showLobby();
+}
+function hostBackToLobby() {
+  net.link.broadcast({ t: 'back' });
+  backToLobby();
+  lobbyChanged();
+}
+function leaveOnline() {
+  if (net) { clearTimeout(net.goTimer); const l = net.link; net = null; l.close(); }
+  hideLoader();
+  audio.siren(false);
+  goMenu();
+}
+function onlineLost(why) {
+  if (!net) return;
+  net = null;
+  hideLoader();
+  audio.siren(false);
+  goMenu();
+  menus.notice(why, { ok: () => { click(); showTitle(); } });
+}
+function askLeaveOnline() {
+  input.setEnabled(false);
+  menus.confirm(net && net.role === 'host' ? 'Rennen verlassen? Der Raum wird für alle geschlossen.' : 'Online-Rennen verlassen?', {
+    yes: () => { click(); leaveOnline(); },
+    no: () => { menus.hide(); if (race.countdown <= 0 && !race.result && !race.hold) input.setEnabled(true); },
+  });
+}
+
 // ---------- menus ----------
 function click() { audio.unlock(); audio.sfx('click'); }
 function showTitle() {
   menus.title(save, {
     race: () => { click(); showTracks(); },
+    online: () => { click(); if (net) showLobby(); else showOnline(); },
     garage: () => { click(); showGarage(); },
     settings: () => { click(); showSettings(); },
     help: () => { click(); menus.help({ back: () => { click(); showTitle(); } }); },
@@ -263,6 +480,7 @@ function showSettings() {
 }
 
 function showResults() {
+  if (race.online) { showOnlineResults(); return; }
   const res = race.result;
   const outcome = applyResult(save, { trackId: race.trackDef.id, place: res.place, bikeDamage: res.bikeDamage, busted: res.busted, fine: res.fine, knockouts: res.knockouts });
   persist();
@@ -278,6 +496,21 @@ function showResults() {
   });
 }
 function goMenuTracks() { goMenu(); showTracks(); }
+
+// Online: the race keeps running behind the results (others may still be riding), so refresh the table.
+let resultsFinished = 0;
+function showOnlineResults() {
+  resultsFinished = race.riders.filter((r) => r.finished).length;
+  mode = 'result';
+  input.setEnabled(false);
+  hud.show(false);
+  raceButtons.classList.remove('on');
+  audio.silenceEngines();
+  menus.onlineResults(race, net && net.role === 'host', {
+    lobby: () => { click(); hostBackToLobby(); },
+    leave: () => { click(); leaveOnline(); },
+  });
+}
 
 // ---------- race events → sound, HUD, effects ----------
 function near(r) { return r && Math.abs(r.s - race.player.s) < 45; }
@@ -329,7 +562,7 @@ function frame(now) {
   const wasPortrait = portrait;
   portrait = device.touch && window.innerHeight > window.innerWidth * 1.05;
   rotateHint.classList.toggle('on', portrait && (mode === 'race' || mode === 'paused'));
-  if (portrait && !wasPortrait && mode === 'race') pauseGame();
+  if (portrait && !wasPortrait && mode === 'race' && !race.online) pauseGame();
 
   for (const a of input.actions()) {
     if (a === 'pause') { if (mode === 'race') pauseGame(); else if (mode === 'paused') resumeGame(); }
@@ -338,7 +571,8 @@ function frame(now) {
   }
 
   throttle.bump -= dt; throttle.scrape -= dt;
-  if (mode === 'race' || (mode === 'menu' || mode === 'result') && demo) {
+  const online = race.online && net && net.inRace;
+  if (mode === 'race' || (mode === 'result' && online) || (mode === 'menu' || mode === 'result' || mode === 'lobby') && demo) {
     acc += dt;
     let steps = 0;
     while (acc >= FIXED && steps < 4) {
@@ -348,9 +582,15 @@ function frame(now) {
     }
     if (steps === 4) acc = 0;
     if (!demo && mode === 'race') watchPerf(dt);
+    if (online) netTick(dt);
     if (demo) {
       race.drainEvents();
       if (race.player.finished || race.time > 150) startDemo();
+    } else if (mode === 'result') {
+      race.drainEvents();
+      // re-draw the table when someone else crosses the line
+      const fin = race.riders.filter((r) => r.finished).length;
+      if (fin !== resultsFinished) showOnlineResults();
     } else {
       handleEvents();
       hud.update(race, dt);
@@ -364,7 +604,7 @@ function frame(now) {
 
 window.addEventListener('resize', () => { gfx.resize(); hud.resize(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pauseGame(); audio.suspend(); }
+  if (document.hidden) { if (!race?.online) pauseGame(); audio.suspend(); }
 });
 window.addEventListener('pagehide', persist);
 // first gesture unlocks audio (iOS)
@@ -379,10 +619,10 @@ document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: fals
 const boot = document.getElementById('boot');
 const bootBar = boot.querySelector('.boot-bar i');
 bootBar.classList.add('det');
-showTitle();
+if (onlineState.code) showOnline(); else showTitle();   // invitation links: ?room=CODE
 startDemo((p) => { bootBar.style.width = Math.round(p * 100) + '%'; }).finally(() => {
   boot.classList.add('done');
   setTimeout(() => boot.remove(), 600);
 });
-window.__game = { get race() { return race; }, get mode() { return mode; }, get gfx() { return gfx; }, startRace, device };
+window.__game = { get race() { return race; }, get mode() { return mode; }, get gfx() { return gfx; }, get net() { return net; }, startRace, device };
 requestAnimationFrame(frame);
