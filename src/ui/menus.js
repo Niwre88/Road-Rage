@@ -42,7 +42,7 @@ export function createMenus(root, device) {
     </div>`;
   };
 
-  function title(save, on) {
+  function title(save, on, install = null) {
     show(`
       <div class="screen title-screen">
         <div class="logo"><span class="l1">ROAD</span><span class="l2">RAGE</span></div>
@@ -54,9 +54,10 @@ export function createMenus(root, device) {
           <button class="btn" data-action="garage">Garage</button>
           <button class="btn" data-action="settings">Einstellungen</button>
           <button class="btn" data-action="help">Steuerung</button>
+          ${install ? '<button class="btn install-btn" data-action="install">📲 Als App installieren</button>' : ''}
         </div>
         ${statusBar(save)}
-        ${device.touch ? '<p class="hint">Tipp: Zum Home-Bildschirm hinzufügen für Vollbild.</p>' : '<p class="hint">W / Leertaste Gas · S Bremse · A / D lenken · ← → schlagen · Shift Nitro</p>'}
+        ${device.touch ? `<p class="hint">${install ? 'Tipp: Als App installieren für Vollbild und Offline-Spiel.' : 'Controller verbunden? Einfach losdrücken – das Menü geht mit Steuerkreuz und A.'}</p>` : '<p class="hint">W / Leertaste Gas · S Bremse · A / D lenken · ← → schlagen · Shift Nitro</p>'}
       </div>`, on, 'dim-light');
   }
 
@@ -160,6 +161,7 @@ export function createMenus(root, device) {
         ${device.touch ? `
         <div class="setting"><label>Lenken</label><div>${opt('touchLayout', 'buttons', 'Lenkfeld')}${opt('touchLayout', 'tilt', 'Neigen')}</div></div>
         <div class="setting"><label>Auto-Gas</label><div>${opt('autoGas', true, 'An')}${opt('autoGas', false, 'Aus')}</div></div>` : ''}
+        <div class="setting"><label>Vibration</label><div>${opt('vibration', true, 'An')}${opt('vibration', false, 'Aus')}</div></div>
         <div class="setting danger"><label>Spielstand</label><div><button class="btn small" data-action="reset">Zurücksetzen</button></div></div>
         <p class="hint">Grafik-Änderungen gelten ab dem nächsten Rennen.</p>
       </div>`, on);
@@ -185,7 +187,8 @@ export function createMenus(root, device) {
         <li><b>Links:</b> Lenkfeld – Daumen nach links oder rechts schieben (oder „Neigen“ in den Einstellungen).</li>
         <li><b>Rechts:</b> GAS und BREMSE, darüber 👊 links/rechts und ganz oben 🦵 Tritt links/rechts. Mit Auto-Gas fährst du automatisch Vollgas, solange du nicht bremst.</li>
         <li><b>⚡ Nitro</b> über dem Lenkfeld: gedrückt halten, solange der Tank reicht.</li>
-        <li>Ein Bluetooth-Gamepad funktioniert auch am Handy – dann verschwinden die Touch-Tasten.</li>
+        <li>Ein Bluetooth-Gamepad funktioniert auch am Handy – dann verschwinden die Touch-Tasten. Die Menüs gehen mit Steuerkreuz, A und B.</li>
+        <li><b>Als App:</b> ${device.ios ? 'in Safari „Teilen“ → „Zum Home-Bildschirm“' : 'im Browser-Menü „App installieren“'} – startet im Vollbild und läuft auch offline.</li>
         <li>Am besten im <b>Querformat</b> spielen.</li>
       </ul>`;
     show(`

@@ -17,7 +17,7 @@ export function newSave() {
     rivals: {},        // rival name -> { grudge, theirKOs, yourKOs, met }
     champion: false,
     stats: { races: 0, wins: 0, knockouts: 0, busted: 0 },
-    settings: { sound: true, music: true, view: 'chase', quality: 'auto', touchLayout: 'buttons', autoGas: true },
+    settings: { sound: true, music: true, view: 'chase', quality: 'auto', touchLayout: 'buttons', autoGas: true, vibration: true },
   };
 }
 

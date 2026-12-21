@@ -6,6 +6,7 @@ import { aiInput, makeBrain } from './game/ai.js';
 import { loadSave, writeSave, newSave, applyResult, buyBike, repairBike, buyTune, setPaint, recordTime, rememberRace, nemesisOf, bestKey } from './game/progress.js';
 import { createRenderer } from './render/renderer.js';
 import { createInput } from './input/input.js';
+import { createPadNav } from './input/padnav.js';
 import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menus.js';
@@ -42,6 +43,7 @@ const input = createInput(device, uiRoot, () => save.settings);
 const audio = createAudio();
 const hud = createHud(uiRoot, device);
 const menus = createMenus(uiRoot, device);
+const padNav = createPadNav(uiRoot);
 audio.mute(!save.settings.sound);
 audio.setMusic(save.settings.music !== false);
 
@@ -528,6 +530,40 @@ function showTitle() {
     garage: () => { click(); showGarage(); },
     settings: () => { click(); showSettings(); },
     help: () => { click(); menus.help({ back: () => { click(); showTitle(); } }); },
+    install: () => { click(); installApp(); },
+  }, installState());
+}
+// --- install as an app (PWA) ---
+let installPrompt = null;
+const standalone = () => matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+function installState() {
+  if (standalone()) return null;
+  if (installPrompt) return 'prompt';
+  if (device.ios) return 'ios';
+  return null;
+}
+async function installApp() {
+  if (installPrompt) {
+    const p = installPrompt; installPrompt = null;
+    p.prompt();
+    try { await p.userChoice; } catch { /* dismissed */ }
+    if (mode === 'menu') showTitle();
+  } else {
+    menus.notice('So installierst du Road Rage: in Safari unten auf „Teilen“ tippen, dann „Zum Home-Bildschirm“. Danach startet das Spiel im Vollbild und läuft auch offline.', { ok: () => showTitle() });
+  }
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  if (mode === 'menu' && uiRoot.querySelector('.title-screen')) showTitle();
+});
+window.addEventListener('appinstalled', () => { installPrompt = null; });
+if ('serviceWorker' in navigator && import.meta.env.PROD && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then((reg) => {
+      const files = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(location.origin) && /\/assets\//.test(u));
+      if (reg.active) reg.active.postMessage({ cache: files });
+    }).catch(() => {});
   });
 }
 function showTracks() {
@@ -562,6 +598,7 @@ function showSettings() {
       save.settings[k] = v;
       if (k === 'sound') audio.mute(!v);
       if (k === 'music') audio.setMusic(v);
+      if (k === 'vibration' && v) input.buzz(60, 0.7);
       persist();
       if (k === 'quality') { save.settings.autoDrop = 0; persist(); ensureRendererQuality(); startDemo(); }
       showSettings();
@@ -744,6 +781,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
+  padNav.update(dt, mode !== 'race' && mode !== 'replay');
   if (!race) return;
 
   const wasPortrait = portrait;

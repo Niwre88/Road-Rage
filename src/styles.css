@@ -327,3 +327,7 @@ kbd { display: inline-block; min-width: 26px; text-align: center; padding: 3px 7
 .paint:disabled:not(.on) { opacity: .5; cursor: default; }
 .badge.time { margin-left: 6px; background: rgba(53,198,216,.18); color: #9fe8f2; }
 @media (max-width: 560px) { .tune-row { flex-wrap: wrap; } }
+
+/* gamepad menu highlight */
+.padfocus { outline: 3px solid #ffd23f !important; outline-offset: 3px; box-shadow: 0 0 0 6px rgba(255, 210, 63, 0.25), 0 0 24px rgba(255, 210, 63, 0.45) !important; }
+.install-btn { border-color: rgba(120, 200, 255, 0.5) !important; }

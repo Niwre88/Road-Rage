@@ -7,14 +7,18 @@ Motorrad-Kampfrennen im Browser – 3D-Grafik mit Three.js, läuft auf iPhone, A
 - 8 Fahrer pro Rennen, Schläge nach links/rechts
 - Waffen: Knüppel, Kette, Baseballschläger, Eisenrohr, Brecheisen, Polizei-Schlagstock. Durch K.O. oder Entreißen erbeuten
 - Gegenverkehr, Leitplanken, Polizei ab Level 2
-- 5 Strecken (Grünland, Küste, Canyon, Waldpass, Abendroute) × 5 Level
-- Preisgeld, Garage mit 6 Motorrädern, Reparaturen, Speicherstand im Browser
+- 8 Strecken (Grünland, Küste, Canyon, Waldpass, Abendroute, Stadtring, Schneepass, Autobahn) × 5 Level
+- Preisgeld, Garage mit 6 Motorrädern, Tuning (Motor, Bremsen, Reifen), Lackierung, Reparaturen, Speicherstand im Browser
+- Bestzeit pro Strecke und Level, dazu ein **Geist** deiner Rekordfahrt; Rivalen merken sich K.O.s und kommen als **Erzrivale** zurück
+- **Wiederholung** nach dem Rennen mit TV-Kameras und Zeitlupe bei den K.O.s
 - Steuerung wird automatisch erkannt: Touch (Lenkfeld oder Neigen, Auto-Gas), Tastatur, Gamepad
 - **Online-Rennen mit Freunden**: Raum erstellen, 4-stelligen Code oder Einladungslink teilen, bis zu 6 Personen, freie Plätze fahren KI-Gegner
 - **Wetter & Tageszeit**: Sonne, Regen (nasse, spiegelnde Straße, Gischt, weniger Grip), Nebel, Nacht (Scheinwerfer, Straßenlaternen, Sterne, Mond) und Gewitter mit Blitzen – wählbar oder zufällig
 - Lebendige Fahrer: legen sich in die Kurve, Knie raus, ducken sich bei Tempo, drehen den Kopf zum Gegner; Stürze mit Überschlag und Rutschen
 - Ladebalken beim Streckenaufbau; schafft ein Gerät keine ~25 fps, wird die Grafik (bei „Auto“) fürs nächste Rennen eine Stufe reduziert
-- Sound komplett synthetisch (WebAudio), keine externen Dateien
+- Sound komplett synthetisch (WebAudio): Motoren mit Schaltvorgängen, eigene prozedurale Musik, keine externen Dateien
+- **Als App installierbar** (PWA): läuft nach dem ersten Besuch auch offline; am iPhone über „Teilen → Zum Home-Bildschirm“
+- Gamepad auch in den Menüs (Steuerkreuz + A/B), am Handy per Bluetooth; Vibration abschaltbar
 
 ## Steuerung
 

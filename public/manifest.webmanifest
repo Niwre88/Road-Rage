@@ -1,10 +1,21 @@
 {
-  "name": "Road Rage",
+  "name": "Road Rage – Motorrad-Kampfrennen",
   "short_name": "Road Rage",
-  "start_url": "./index.html",
+  "description": "Motorrad-Kampfrennen im Browser: rasen, schlagen, gewinnen.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
   "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
   "orientation": "landscape",
   "background_color": "#0d0f14",
   "theme_color": "#0d0f14",
-  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "lang": "de",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
 }

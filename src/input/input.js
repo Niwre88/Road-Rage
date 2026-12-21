@@ -103,6 +103,9 @@ export function createInput(device, root, getSettings) {
   ui.addEventListener('pointerup', onUp);
   ui.addEventListener('pointercancel', onUp);
   ui.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('touchstart', () => {
+    if (padSeen) { padSeen = false; if (enabled && device.touch) ui.classList.add('active'); }
+  }, { passive: true });
 
   // ---- tilt ----
   function onOrient(e) {
@@ -156,7 +159,11 @@ export function createInput(device, root, getSettings) {
       const now = gp.buttons.map((x) => x.pressed);
       if (now[9] && !lastPadButtons[9]) actions.push('pause');
       if (now[8] && !lastPadButtons[8]) actions.push('camera');
-      padSeen = true;
+      // the touch buttons hide once the controller is actually used (and come back on a touch)
+      if (!padSeen && (gp.buttons.some((x) => x.pressed) || Math.abs(ax) > 0.3)) {
+        padSeen = true;
+        ui.classList.remove('active');
+      }
       lastPadButtons = now;
       break;
     }
