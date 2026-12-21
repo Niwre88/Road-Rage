@@ -443,3 +443,62 @@ export function windowTexture(renderer) {
   ctx.fillStyle = '#6b4a2e'; ctx.fillRect(26, 40, 12, 24);
   return finish(c, renderer);
 }
+
+// City block facade: 8 x 8 windows (one tile = 24 m x 24 m), concrete bands. `lit` = emissive map with
+// randomly lit windows for the night.
+export function facadeTexture(renderer, lit = false) {
+  return cached(lit ? 'facade-lit' : 'facade', () => {
+    const S = 512, N = 8, cell = S / N;
+    const [c, ctx] = canvas(S, S);
+    const rng = mulberry32(lit ? 909 : 707);
+    ctx.fillStyle = lit ? '#000' : '#b9b6ae'; ctx.fillRect(0, 0, S, S);
+    if (!lit) {
+      const n = fbmField(S, 8, 4, 77);
+      const img = ctx.getImageData(0, 0, S, S);
+      for (let i = 0; i < S * S; i++) { const v = (n[i] - 0.5) * 34; img.data[i * 4] += v; img.data[i * 4 + 1] += v; img.data[i * 4 + 2] += v; }
+      ctx.putImageData(img, 0, 0);
+    }
+    for (let y = 0; y < N; y++) {
+      if (!lit) { ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0, y * cell + cell - 6, S, 6); }   // floor band
+      for (let x = 0; x < N; x++) {
+        const wx = x * cell + 10, wy = y * cell + 12, ww = cell - 20, wh = cell - 26;
+        if (lit) {
+          if (rng() < 0.38) {
+            const warm = rng();
+            ctx.fillStyle = warm < 0.7 ? `rgb(255,${200 + Math.floor(rng() * 40)},${120 + Math.floor(rng() * 50)})` : warm < 0.9 ? '#dfe8ff' : '#9fd0ff';
+            ctx.globalAlpha = 0.55 + rng() * 0.45;
+            ctx.fillRect(wx, wy, ww, wh);
+            ctx.globalAlpha = 1;
+            if (rng() < 0.5) { ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(wx + ww * (0.2 + rng() * 0.5), wy, 3, wh); }
+          }
+        } else {
+          const g = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+          const b = 40 + Math.floor(rng() * 40);
+          g.addColorStop(0, `rgb(${b + 50},${b + 70},${b + 90})`); g.addColorStop(0.55, `rgb(${b},${b + 10},${b + 22})`); g.addColorStop(1, `rgb(${b + 25},${b + 35},${b + 50})`);
+          ctx.fillStyle = '#d8d4cc'; ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+          ctx.fillStyle = g; ctx.fillRect(wx, wy, ww, wh);
+          ctx.fillStyle = 'rgba(230,230,225,0.9)'; ctx.fillRect(wx + ww / 2 - 1.5, wy, 3, wh);
+          if (rng() < 0.3) { ctx.fillStyle = `rgba(${200 + rng() * 50},${150 + rng() * 60},${100 + rng() * 80},0.7)`; ctx.fillRect(wx + 2, wy + 2, ww / 2 - 4, wh - 4); }   // curtains
+        }
+      }
+    }
+    return finish(c, renderer, { srgb: true });
+  });
+}
+
+// Blue overhead motorway sign with a destination and distance (fictional places).
+export function highwaySignTexture(renderer, lines) {
+  const [c, ctx] = canvas(512, 256);
+  ctx.fillStyle = '#1d4fa8'; ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.strokeRect(10, 10, 492, 236);
+  ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 54px Arial, sans-serif';
+  lines.forEach(([name, km], i) => {
+    const y = 74 + i * 96;
+    ctx.textAlign = 'left'; ctx.fillText(name, 34, y);
+    ctx.textAlign = 'right'; ctx.fillText(km, 478, y);
+  });
+  // arrow up
+  ctx.beginPath(); ctx.moveTo(256, 236); ctx.lineTo(256, 210); ctx.stroke();
+  return finish(c, renderer, { repeat: false });
+}

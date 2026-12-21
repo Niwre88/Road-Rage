@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange, pick } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { VERGE } from './road.js';
-import { signTexture, bannerTexture, wallTexture, roofTexture } from './textures.js';
+import { signTexture, bannerTexture, wallTexture, roofTexture, facadeTexture, highwaySignTexture } from './textures.js';
 import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
@@ -313,10 +313,99 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
     g.add(bm);
     group.add(g);
   };
+  // ---------- city: rows of tall blocks (lit windows at night) ----------
+  if (theme.city) buildCity(group, track, terrain, theme, renderer, quality, rng, finishS);
+  // ---------- motorway: blue overhead destination signs ----------
+  if (theme.gantries) {
+    const places = [['Nordhafen', '12'], ['Altstadt', '5'], ['Flughafen', '21'], ['Bergheim', '34'], ['Südring', '8'], ['Messe', '3'], ['Kesseltal', '46'], ['Weststadt', '9']];
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x8a9098, metalness: 0.7, roughness: 0.4 });
+    let k = 0;
+    for (let s = 420; s < finishS - 200; s += 700 + rng() * 300) {
+      track.sample(s, tmp);
+      const g = new THREE.Group();
+      const c = track.toWorld(s, 0, {});
+      g.position.set(c.x, tmp.y, c.z);
+      g.rotation.y = -tmp.heading;
+      for (const side of [-1, 1]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.35, 7.4, 0.35), pillarMat);
+        p.position.set(side * (hw + 1.6), 3.7, 0);
+        g.add(p);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 3.6, 0.3, 0.3), pillarMat);
+      beam.position.set(0, 7.2, 0);
+      g.add(beam);
+      const tex = highwaySignTexture(renderer, [places[k % places.length], places[(k + 3) % places.length]]);
+      k++;
+      const signMat = new THREE.MeshBasicMaterial({ map: tex });
+      const back = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.5, roughness: 0.5 });
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.2, 0.12), [back, back, back, back, signMat, back]);
+      sign.position.set(hw * 0.45, 6.0, 0.2);
+      sign.castShadow = shadows;
+      g.add(sign);
+      group.add(g);
+    }
+  }
+
   gantry(34, 'ROAD RAGE', '#c81d25');
   gantry(finishS, 'ZIEL', '#1d5fc8');
 
   const grass = buildGrass(track, terrain, theme, quality, hw, VERGE);
   if (grass) group.add(grass.group);
   return { group, update(playerS) { if (grass) grass.update(playerS); } };
+}
+
+// High-rise blocks close to the road. A few prototype sizes with UVs in metres (windows keep their size),
+// instanced with tinted concrete. At night the emissive map lights random windows.
+function buildCity(group, track, terrain, theme, renderer, quality, rng, finishS) {
+  const hw = track.halfWidth;
+  const TILE = 24;
+  const sizes = [];
+  for (const w of [12, 18, 24]) for (const h of [12, 21, 30, 42]) sizes.push({ w, h, d: 14 });
+  const protos = sizes.map(({ w, h, d }) => {
+    const g = new THREE.BoxGeometry(w, h, d).translate(0, h / 2 - 2, 0);
+    const uv = g.attributes.uv;
+    // face order: +x, -x, +y, -y, +z, -z (4 vertices each)
+    const dims = [[d, h], [d, h], [0, 0], [0, 0], [w, h], [w, h]];
+    for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) {
+      const i = f * 4 + v;
+      const [fw, fh] = dims[f];
+      if (!fw) uv.setXY(i, 0.01, 0.99); else uv.setXY(i, uv.getX(i) * fw / TILE, uv.getY(i) * fh / TILE);
+    }
+    return g;
+  });
+  const night = !!theme.night;
+  const mat = new THREE.MeshStandardMaterial({ map: facadeTexture(renderer), roughness: 0.75, metalness: 0.05,
+    emissiveMap: night ? facadeTexture(renderer, true) : null, emissive: night ? 0xffffff : 0x000000, emissiveIntensity: night ? 1.05 : 0 });
+  const items = sizes.map(() => []);
+  const w = {}, tmp = {};
+  for (const side of [-1, 1]) {
+    let s = 60 + rng() * 30;
+    while (s < finishS + 150) {
+      const k = Math.floor(rng() * sizes.length);
+      const { w: bw, d } = sizes[k];
+      const lat = side * (hw + VERGE + 5 + d / 2 + rng() * 5);
+      const ll = terrain.clampLateral(Math.round(s / track.step), lat);
+      if (Math.abs(ll - lat) < 0.5 && !(s > 10 && s < 60)) items[k].push({ s: s + bw / 2, lat, side });
+      s += bw + 3 + rng() * 9;
+    }
+  }
+  const tints = [0xffffff, 0xe6dccb, 0xd4dbe2, 0xf0e2d2, 0xc9c4bd, 0xe0e6ea];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3(), col = new THREE.Color();
+  items.forEach((list, k) => {
+    if (!list.length) return;
+    const im = new THREE.InstancedMesh(protos[k], mat, list.length);
+    list.forEach((it, j) => {
+      track.toWorld(it.s, it.lat, w);
+      track.sample(it.s, tmp);
+      p.set(w.x, terrain.height(it.s, it.lat), w.z);
+      e.set(0, -tmp.heading + (it.side > 0 ? Math.PI : 0), 0); q.setFromEuler(e);
+      m4.compose(p, q, sc);
+      im.setMatrixAt(j, m4);
+      im.setColorAt(j, col.set(tints[Math.floor(rng() * tints.length)]));
+    });
+    im.computeBoundingSphere();
+    im.castShadow = quality === 'high';
+    im.receiveShadow = true;
+    group.add(im);
+  });
 }

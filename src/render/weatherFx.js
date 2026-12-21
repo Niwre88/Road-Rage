@@ -341,3 +341,61 @@ export function createLightning(onStrike) {
     },
   };
 }
+
+// ---------- snow ----------
+// Soft flakes around the camera (points), drifting and swirling; amount 0.6 = light, 1.6 = blizzard.
+export function createSnow(quality, amount = 1, night = false) {
+  const n = Math.round((quality === 'high' ? 6000 : quality === 'medium' ? 3500 : 1600) * amount);
+  const seeds = new Float32Array(n * 3);
+  const rng = mulberry32(31);
+  for (let i = 0; i < n * 3; i++) seeds[i] = rng();
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false,
+    uniforms: {
+      time: { value: 0 }, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(40, 22, 40) },
+      wind: { value: new THREE.Vector3(1.6 * amount, 0, 0.8 * amount) }, scale: { value: 600 },
+      color: { value: new THREE.Color(night ? 0x8090a8 : 0xffffff) }, opacity: { value: night ? 0.55 : 0.85 },
+    },
+    vertexShader: /* glsl */`
+      uniform float time, scale;
+      uniform vec3 cam, box, wind;
+      varying float vA;
+      void main() {
+        vec3 sd = position;
+        float fall = 1.2 + fract(sd.x * 17.3) * 0.9;
+        vec3 p = sd * box + wind * time - vec3(0.0, fall * time, 0.0);
+        p.x += sin(time * 1.3 + sd.y * 40.0) * 0.6;
+        p.z += cos(time * 1.1 + sd.z * 40.0) * 0.6;
+        vec3 rel = mod(p - cam + box * 0.5, box) - box * 0.5;
+        rel.y += 3.0;
+        vec4 mv = viewMatrix * vec4(cam + rel, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = scale * (0.035 + fract(sd.z * 9.1) * 0.03) / max(0.5, -mv.z);
+        vA = smoothstep(box.x * 0.5, box.x * 0.2, length(rel)) * smoothstep(0.3, 1.2, -mv.z);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 color;
+      uniform float opacity;
+      varying float vA;
+      void main() {
+        float r = length(gl_PointCoord - 0.5);
+        float a = smoothstep(0.5, 0.15, r);
+        gl_FragColor = vec4(color, a * opacity * vA);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 5;
+  return {
+    mesh: pts,
+    update(dt, camera, viewportH) {
+      mat.uniforms.time.value += dt;
+      mat.uniforms.cam.value.copy(camera.position);
+      mat.uniforms.scale.value = viewportH * 0.9;
+    },
+    dispose() { geo.dispose(); mat.dispose(); },
+  };
+}

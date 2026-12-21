@@ -40,7 +40,7 @@ export class Race {
   constructor(trackDef, { level = 1, bike = BIKES[0], bikeDamage = 0, seed = Date.now() % 100000, segments, traffic = true, police = true, playerName = 'Du', weather = 'random' } = {}) {
     this.trackDef = trackDef;
     this.weather = pickWeather(weather, trackDef, seed, level);
-    this.grip = weatherOf(this.weather).grip;
+    this.grip = weatherOf(this.weather).grip * (trackDef.grip || 1);
     this.level = level;
     this.rng = mulberry32(seed);
     const segs = segments || makeSegments(trackDef, level);
@@ -82,7 +82,7 @@ export class Race {
       }
     }
     for (const r of this.riders) r.grip = this.grip;
-    this.traffic = traffic ? new Traffic(rng, { density: 5 + level * 1.6, trackLength: this.finishS }) : null;
+    this.traffic = traffic ? new Traffic(rng, { density: (5 + level * 1.6) * (trackDef.traffic || 1), trackLength: this.finishS }) : null;
     if (this.traffic) this.traffic.update(0, this.player.s);
     // online: null (offline) | 'host' (authoritative) | 'client' (simulates only its own rider)
     this.net = null;

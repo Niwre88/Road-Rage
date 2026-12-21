@@ -17,7 +17,12 @@ export const TRACKS = [
   { id: 'canyon', name: 'Roter Canyon', theme: 'desert', seed: 3313, curviness: 0.8, hilliness: 1.4, rails: 0.2, waterSide: 0, desc: 'Lange Geraden durch die Wüste.' },
   { id: 'waldpass', name: 'Waldpass', theme: 'forest', seed: 4421, curviness: 1.35, hilliness: 1.6, rails: 0.6, waterSide: 0, desc: 'Steile Bergstraße zwischen Tannen.' },
   { id: 'abendroute', name: 'Abendroute', theme: 'dusk', seed: 5531, curviness: 1.1, hilliness: 1.0, rails: 0.25, waterSide: 0, desc: 'Felder im Sonnenuntergang.' },
+  { id: 'stadtring', name: 'Stadtring', theme: 'city', seed: 6607, curviness: 0.95, hilliness: 0.35, rails: 0.45, waterSide: 0, desc: 'Hochhäuser, Laternen und harte Ecken.' },
+  { id: 'schneepass', name: 'Schneepass', theme: 'snow', seed: 7717, curviness: 1.3, hilliness: 1.7, rails: 0.75, waterSide: 0, grip: 0.88, desc: 'Verschneite Serpentinen – rutschig!' },
+  { id: 'autobahn', name: 'Autobahn', theme: 'autobahn', seed: 8803, curviness: 0.55, hilliness: 0.45, rails: 1.0, waterSide: 0, traffic: 2.2, desc: 'Vollgas zwischen Lastern und Pendlern.' },
 ];
+// Tracks you need on the podium (top 3) to move up a level.
+export const TRACKS_TO_ADVANCE = 5;
 export const trackById = (id) => TRACKS.find((t) => t.id === id) || TRACKS[0];
 
 export const LEVEL_COUNT = 5;

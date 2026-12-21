@@ -1,4 +1,4 @@
-import { BIKES, TRACKS, LEVEL_COUNT, bikeById } from '../core/data.js';
+import { BIKES, TRACKS, LEVEL_COUNT, TRACKS_TO_ADVANCE, bikeById } from '../core/data.js';
 
 const KEY = 'road-rage-save';
 const VERSION = 1;
@@ -48,7 +48,7 @@ export function prizeFor(place, level) {
 
 export function levelComplete(save) {
   const r = save.results[save.level] || {};
-  return TRACKS.every((t) => r[t.id] && r[t.id] <= 3);
+  return TRACKS.filter((t) => r[t.id] && r[t.id] <= 3).length >= TRACKS_TO_ADVANCE;
 }
 
 export function repairCost(save) {

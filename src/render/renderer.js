@@ -7,7 +7,7 @@ import { createBikeModel, weaponGeometries } from './bikeModel.js';
 import { createCarModel, updateCarFx } from './carModel.js';
 import { themeOf, weatherTheme } from './themes.js';
 import { createSkidMarks, createSpectators } from './details.js';
-import { createRain, createSplashes, createStreetLamps, addVehicleGlows, createLightning } from './weatherFx.js';
+import { createSnow, createRain, createSplashes, createStreetLamps, addVehicleGlows, createLightning } from './weatherFx.js';
 import { createPost } from './post.js';
 import { wind } from './vegetation.js';
 
@@ -140,6 +140,10 @@ export function createRenderer(canvas, device) {
       fx.rain = createRain(quality, race.weather === 'storm', theme.night);
       fx.splashes = createSplashes(race.track, quality);
       ns.add(fx.rain.mesh, fx.splashes.mesh);
+    }
+    if (theme.snowfall) {
+      fx.snow = createSnow(quality, theme.snowfall, theme.night);
+      ns.add(fx.snow.mesh);
     }
     if (theme.night) {
       fx.lamps = createStreetLamps(race.track, race.finishS, quality, seed);
@@ -384,6 +388,7 @@ export function createRenderer(canvas, device) {
     const fx = world.fx;
     fx.flash = fx.lightning ? fx.lightning.update(dt) : 0;
     if (fx.rain) fx.rain.update(dt, camera, fx.flash);
+    if (fx.snow) fx.snow.update(dt, camera, renderer.domElement.height);
     if (fx.splashes) fx.splashes.update(dt, p.s, renderer.domElement.height);
     if (fx.lamps) fx.lamps.update(p.s);
     if (fx.spot) {

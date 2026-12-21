@@ -40,6 +40,34 @@ export const THEMES = {
     houses: 0.6, fences: 0.6, rails: 0.3, poles: 0.7, rocks: 0.1, crops: 0.6, water: null, sunDisk: 1.4, lights: true,
     grade: { saturation: 1.08, contrast: 1.08, gain: [1.05, 0.98, 0.92], bloom: 0.45 },
   },
+  city: {
+    skyTop: 0x3468b8, skyHorizon: 0xc9d5df, fog: 0xbcc6cf, fogNear: 90, fogFar: 900,
+    sun: { color: 0xfff0dc, intensity: 2.8, dir: [0.4, 0.62, -0.55] }, hemi: [0xd0dcea, 0x505a50, 1.05],
+    grass: [0x5a7a3a, 0x66843f, 0x4d6c32], far: 0x5c6650, verge: 0x8b8b86, hills: 12, hillScale: 1 / 300,
+    mountains: [0x8494a6, 0xa2b0c0], clouds: 0.45, trees: ['poplar', 'bush', 'oak'], treeDensity: 0.35,
+    houses: 0.15, fences: 0.1, rails: 0.4, poles: 0.2, rocks: 0, crops: 0, water: null, sunDisk: 1,
+    city: true, lights: true,
+    grade: { saturation: 1.0, contrast: 1.1, gain: [1.0, 1.0, 1.02] },
+  },
+  snow: {
+    skyTop: 0x4a7fc8, skyHorizon: 0xdce8f2, fog: 0xd8e2ea, fogNear: 110, fogFar: 1000,
+    sun: { color: 0xfff6ea, intensity: 2.6, dir: [-0.5, 0.45, -0.6] }, hemi: [0xe6f0ff, 0x8a96a6, 1.25],
+    grass: [0xe9eef4, 0xdde5ee, 0xf3f6fa], far: 0xd5dee8, verge: 0xb9bcbf, hills: 110, hillScale: 1 / 190,
+    mountains: [0xb9c8d8, 0xdfe8f0], clouds: 0.5, trees: ['fir', 'fir', 'pine'], treeDensity: 1.2,
+    houses: 0.12, fences: 0.1, rails: 0.8, poles: 0.3, rocks: 0.3, crops: 0, water: null, sunDisk: 1, snowCaps: true,
+    snow: true, snowTrees: true,
+    exposure: 0.92,
+    grade: { saturation: 0.95, contrast: 1.08, gain: [0.97, 1.0, 1.04], lift: [0.0, 0.008, 0.02] },
+  },
+  autobahn: {
+    skyTop: 0x2c6ad0, skyHorizon: 0xc4dcf2, fog: 0xc8dbea, fogNear: 160, fogFar: 1400,
+    sun: { color: 0xfff1d6, intensity: 3.1, dir: [0.3, 0.7, -0.6] }, hemi: [0xcfe6ff, 0x5f7a40, 1.1],
+    grass: [0x638a34, 0x76973e, 0x547a2c], far: 0x6a8a4c, verge: 0x8f8a7c, hills: 25, hillScale: 1 / 320,
+    mountains: [0x7d93a8, 0x9fb2c4], clouds: 0.4, trees: ['poplar', 'oak', 'bush'], treeDensity: 0.6,
+    houses: 0.12, fences: 0.3, rails: 1.0, poles: 0.4, rocks: 0, crops: 0.5, water: null, sunDisk: 1,
+    gantries: true,
+    grade: { saturation: 1.04, contrast: 1.08 },
+  },
 };
 for (const [id, t] of Object.entries(THEMES)) t.id = id;
 export const themeOf = (id) => THEMES[id] || THEMES.meadow;
@@ -53,7 +81,15 @@ const mix = (a, b, t) => {
 export function weatherTheme(base, weather) {
   const t = { ...base, sun: { ...base.sun }, grade: { ...(base.grade || {}) }, weather };
   t.stars = 0; t.moon = 0; t.cloudTint = 0xfcfbf8; t.wet = 0; t.night = false;
-  if (weather === 'rain' || weather === 'storm') {
+  t.snowfall = base.snow ? 0.6 : 0;
+  if (base.snow && (weather === 'rain' || weather === 'storm')) {
+    // no rain up here: a snow storm with low visibility
+    t.skyTop = 0x7f8c99; t.skyHorizon = 0xc9d1d8; t.fog = 0xc5ccd3; t.fogNear = 15; t.fogFar = 320;
+    t.clouds = 1.15; t.sunDisk = 0; t.cloudTint = 0xd5dbe0; t.sun.intensity = base.sun.intensity * 0.4;
+    t.snowfall = 1.6;
+    if (weather === 'rain') return t;
+  }
+  if (!base.snow && (weather === 'rain' || weather === 'storm')) {
     t.skyTop = 0x55606b; t.skyHorizon = 0x9aa3ab; t.fog = 0x8d979f;
     t.fogNear = 30; t.fogFar = 560; t.clouds = 1.15; t.sunDisk = 0; t.cloudTint = 0xa9b0b7;
     t.sun.intensity = base.sun.intensity * 0.32; t.sun.color = 0xdfe6ee;

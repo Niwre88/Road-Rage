@@ -1,6 +1,6 @@
 // DOM screens: title, track select, garage, settings, help, pause, results.
 import { WEATHERS, WEATHER_IDS } from '../game/weather.js';
-import { BIKES, TRACKS, LEVEL_COUNT, bikeById, trackLength } from '../core/data.js';
+import { BIKES, TRACKS, LEVEL_COUNT, TRACKS_TO_ADVANCE, bikeById, trackLength } from '../core/data.js';
 import { repairCost, tradeIn, prizeFor } from '../game/progress.js';
 import { THEMES } from '../render/themes.js';
 
@@ -82,7 +82,7 @@ export function createMenus(root, device) {
     show(`
       <div class="screen">
         <div class="head"><button class="btn back" data-action="back">‹ Zurück</button><h2>Level ${save.level} · Strecke wählen</h2></div>
-        <p class="sub">Komm auf allen 5 Strecken unter die ersten 3 (${done}/5), dann steigst du auf. Strecke: ${(trackLength(save.level) / 1000).toFixed(1).replace('.', ',')} km · Preisgeld bis ${euro(prizeFor(1, save.level))}${save.level >= 2 ? ' · 🚨 Polizei unterwegs' : ''}</p>
+        <p class="sub">Komm auf ${TRACKS_TO_ADVANCE} der ${TRACKS.length} Strecken unter die ersten 3 (${Math.min(done, TRACKS_TO_ADVANCE)}/${TRACKS_TO_ADVANCE}), dann steigst du auf. Strecke: ${(trackLength(save.level) / 1000).toFixed(1).replace('.', ',')} km · Preisgeld bis ${euro(prizeFor(1, save.level))}${save.level >= 2 ? ' · 🚨 Polizei unterwegs' : ''}</p>
         <div class="weather-row"><small class="lbl">Wetter</small><div class="chips">${weatherChips(save.settings.weather || 'random', true)}</div></div>
         <div class="cards">${cards}</div>
         ${save.bikeDamage > 0 ? `<div class="repair-row">Motorrad-Zustand ${100 - Math.round(save.bikeDamage)}% <button class="btn small" data-action="repair" ${save.money < cost ? 'disabled' : ''}>Reparieren · ${euro(cost)}</button></div>` : ''}

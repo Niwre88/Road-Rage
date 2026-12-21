@@ -5,9 +5,9 @@ import { newSave, loadSave, writeSave, prizeFor, applyResult, levelComplete, buy
 const mem = (init = {}) => ({ d: { ...init }, getItem(k) { return k in this.d ? this.d[k] : null; }, setItem(k, v) { this.d[k] = String(v); } });
 
 describe('data', () => {
-  it('has 6 bikes, 5 tracks and 5 levels', () => {
+  it('has 6 bikes, 8 tracks and 5 levels', () => {
     expect(BIKES.length).toBe(6);
-    expect(TRACKS.length).toBe(5);
+    expect(TRACKS.length).toBe(8);
     expect(LEVEL_COUNT).toBe(5);
     expect(BIKES[0].price).toBe(0);
   });
@@ -40,7 +40,7 @@ describe('economy', () => {
     expect(prizeFor(4, 1)).toBe(0);
     expect(prizeFor(1, 3)).toBeGreaterThan(prizeFor(1, 1));
   });
-  it('advances level only when all 5 tracks have place <= 3', () => {
+  it('advances level only when 5 tracks have place <= 3', () => {
     const s = newSave();
     TRACKS.slice(0, 4).forEach((t) => applyResult(s, { trackId: t.id, place: 2, bikeDamage: 0 }));
     expect(levelComplete(s)).toBe(false);
