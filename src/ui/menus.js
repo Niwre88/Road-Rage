@@ -127,6 +127,7 @@ export function createMenus(root, device) {
       <div class="screen narrow">
         <div class="head"><button class="btn back" data-action="back">‹ Zurück</button><h2>Einstellungen</h2></div>
         <div class="setting"><label>Sound</label><div>${opt('sound', true, 'An')}${opt('sound', false, 'Aus')}</div></div>
+        <div class="setting"><label>Musik</label><div>${opt('music', true, 'An')}${opt('music', false, 'Aus')}</div></div>
         <div class="setting"><label>Kamera</label><div>${opt('view', 'chase', 'Verfolger')}${opt('view', 'cockpit', 'Cockpit')}</div></div>
         <div class="setting"><label>Grafik</label><div>${opt('quality', 'auto', 'Auto')}${opt('quality', 'high', 'Hoch')}${opt('quality', 'medium', 'Mittel')}${opt('quality', 'low', 'Niedrig')}</div></div>
         ${device.touch ? `

@@ -43,6 +43,7 @@ const audio = createAudio();
 const hud = createHud(uiRoot, device);
 const menus = createMenus(uiRoot, device);
 audio.mute(!save.settings.sound);
+audio.setMusic(save.settings.music !== false);
 
 // top-right buttons during the race (touch: pause + camera)
 const raceButtons = document.createElement('div');
@@ -190,6 +191,7 @@ async function launchRace(r) {
   slowT = 0;
   gfx.onLightning = (a) => { if (audio.thunder) audio.thunder(a); input.buzz(60, a * 0.4); };
   recorder = new Recorder(r);
+  audio.music('race', (r.trackDef.seed * 31 + (Date.now() % 997)) | 0);
   if (!(await loadWorld(r, setLoad))) return false;
   hideLoader();
   hud.show(true);
@@ -247,6 +249,7 @@ function goMenu() {
   hud.show(false);
   raceButtons.classList.remove('on');
   audio.silenceEngines();
+  audio.music('menu');
   startDemo();
   showTitle();
 }
@@ -526,6 +529,7 @@ function showSettings() {
       }
       save.settings[k] = v;
       if (k === 'sound') audio.mute(!v);
+      if (k === 'music') audio.setMusic(v);
       persist();
       if (k === 'quality') { save.settings.autoDrop = 0; persist(); ensureRendererQuality(); startDemo(); }
       showSettings();
@@ -591,7 +595,7 @@ function stepReplay(dt) {
   for (const e of replay.happened || []) {
     const b = race.byId(e.b);
     if (!b) continue;
-    if (e.type === 'ko' || e.type === 'hit') { gfx.puff('hit', race, b); audio.sfx(e.type === 'ko' ? 'knockout' : e.kick ? 'kick' : e.weapon ? 'hitHeavy' : 'hit'); }
+    if (e.type === 'ko' || e.type === 'hit') { gfx.puff('hit', race, b); audio.hit(e.weapon, { kick: e.kick, ko: e.type === 'ko' }); }
     if (e.type === 'crash') { gfx.puff('crash', race, b); audio.sfx('crash'); }
   }
   replayBar.classList.toggle('slow', replay.rate < 0.6);
@@ -644,7 +648,7 @@ function handleEvents() {
       case 'kickSwing': if (near(e.rider)) audio.sfx('kickSwing'); break;
       case 'hit':
         if (near(e.target)) {
-          audio.sfx(e.kick ? 'kick' : e.weapon ? 'hitHeavy' : 'hit');
+          audio.hit(e.weapon, { kick: !!e.kick });
           gfx.puff('hit', race, e.target);
         }
         if (e.target === p) { gfx.shake(e.kick ? 0.9 : WEAPONS[e.weapon]?.heavy ? 1.0 : 0.7); hud.el.classList.add('hurt'); setTimeout(() => hud.el.classList.remove('hurt'), 180); input.buzz(40, 0.8); }
@@ -788,7 +792,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', persist);
 // first gesture unlocks audio (iOS)
-const unlock = () => audio.unlock();
+const unlock = () => { audio.unlock(); if (mode === 'menu' || mode === 'lobby') audio.music('menu'); };
 window.addEventListener('pointerdown', unlock, { passive: true });
 window.addEventListener('keydown', unlock);
 // block pinch zoom / double-tap zoom on iOS
