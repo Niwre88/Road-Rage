@@ -8,8 +8,17 @@ const ROWS = [0, 1.5, 3.5, 6, 10, 16, 25, 38, 56, 80, 115, 160, 220, 300, 420];
 const CHUNK = 64; // samples per chunk
 const smoothstep = (a, b, t) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x); };
 
-export function createTerrainModel(track, theme, seed) {
+// Ground beside the road. Two rules keep it honest:
+//  * Heights come from world space: hills grow with the distance to the NEAREST stretch of road
+//    (not just the stretch whose strip a point belongs to), and the base level blends towards that
+//    road's height. Where two stretches' strips overlap they therefore agree, and no hill rises
+//    onto another stretch of road.
+//  * Things standing on the ground (trees, houses, grass, crowds) use height(), which follows the
+//    triangles that are actually drawn (same rows and columns as the mesh), so nothing floats
+//    or sinks on a slope. The mesh itself is built from rawHeight().
+export function createTerrainModel(track, theme, seed, quality = 'high') {
   const n = track.count;
+  const tStep = quality === 'low' ? 3 : 2;
   // Max curvature in a window → how far the terrain may reach on the inner side before folding.
   const limPos = new Float32Array(n), limNeg = new Float32Array(n);
   const W = 50;
@@ -27,27 +36,135 @@ export function createTerrainModel(track, theme, seed) {
   const water = theme.water ? { side: theme.water.side, level: minY - 9, color: theme.water.color } : null;
   const hw = track.halfWidth;
 
+  // --- road proximity field (world grid): distance to the nearest road centre + blended road height
+  const C = 6, R = 160;
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  const pts = [];
+  for (let s = 0; s <= track.length; s += 4) {
+    track.sample(s, tmp);
+    pts.push(tmp.x, tmp.z, tmp.y);
+    x0 = Math.min(x0, tmp.x); x1 = Math.max(x1, tmp.x); z0 = Math.min(z0, tmp.z); z1 = Math.max(z1, tmp.z);
+  }
+  x0 -= R + C; z0 -= R + C;
+  const gw = Math.ceil((x1 + R + C - x0) / C) + 1, gh = Math.ceil((z1 + R + C - z0) / C) + 1;
+  const dist = new Float32Array(gw * gh).fill(R);
+  const sumW = new Float32Array(gw * gh), sumY = new Float32Array(gw * gh);
+  const rc = Math.ceil(R / C);
+  for (let k = 0; k < pts.length; k += 3) {
+    const px = pts[k], pz = pts[k + 1], py = pts[k + 2];
+    const cx = Math.round((px - x0) / C), cz = Math.round((pz - z0) / C);
+    for (let gz = Math.max(0, cz - rc); gz <= Math.min(gh - 1, cz + rc); gz++) {
+      const dz = z0 + gz * C - pz;
+      for (let gx = Math.max(0, cx - rc); gx <= Math.min(gw - 1, cx + rc); gx++) {
+        const dx = x0 + gx * C - px;
+        const d = Math.sqrt(dx * dx + dz * dz);
+        if (d >= R) continue;
+        const j = gz * gw + gx;
+        if (d < dist[j]) dist[j] = d;
+        const q = d / 25, wgt = 1 / (1 + q * q * q * q);
+        sumW[j] += wgt; sumY[j] += wgt * py;
+      }
+    }
+  }
+  const field = (x, z, out) => {
+    const fx = Math.min(gw - 1.001, Math.max(0, (x - x0) / C)), fz = Math.min(gh - 1.001, Math.max(0, (z - z0) / C));
+    const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
+    const j = iz * gw + ix;
+    const lerp2 = (a) => (a[j] * (1 - tx) + a[j + 1] * tx) * (1 - tz) + (a[j + gw] * (1 - tx) + a[j + gw + 1] * tx) * tz;
+    out.d = lerp2(dist);
+    const sw = lerp2(sumW);
+    out.w = sw;
+    out.y = sw > 1e-4 ? lerp2(sumY) / sw : NaN;
+    return out;
+  };
+
   function clampLateral(i, lat) {
     const lim = lat > 0 ? limPos[Math.min(n - 1, Math.max(0, i))] : limNeg[Math.min(n - 1, Math.max(0, i))];
     return Math.sign(lat) * Math.min(Math.abs(lat), lim);
   }
 
-  const p = {};
-  function height(s, lat) {
+  const p = {}, f = {};
+  function rawHeight(s, lat) {
     const roadY = track.sample(s, tmp).y;
-    const d = Math.abs(lat) - (hw + VERGE);
-    if (d <= 0) return roadY - 0.08 - Math.max(0, Math.abs(lat) - hw) * 0.05;
+    const dOwn = Math.abs(lat) - (hw + VERGE);
+    if (dOwn <= 0) return roadY - 0.08 - Math.max(0, Math.abs(lat) - hw) * 0.05;
     track.toWorld(s, lat, p);
+    field(p.x, p.z, f);
+    // distance to the edge of whichever stretch of road is nearest
+    const d = Math.min(dOwn, f.d - (hw + VERGE));
+    // base level: own road close by, the blended height of all nearby road further out
+    const base = Number.isFinite(f.y) ? roadY + (f.y - roadY) * smoothstep(12, 90, dOwn) : roadY;
     const ditch = -0.75 * Math.exp(-((d - 2.4) ** 2) / 2.5);
     const n1 = fbm2(p.x * theme.hillScale, p.z * theme.hillScale, seed, 4);
     const n2 = fbm2(p.x * 0.02, p.z * 0.02, seed + 9, 2);
-    let y = roadY - 0.2 + ditch + ((n1 - 0.28) * theme.hills + (n2 - 0.5) * 2.5) * smoothstep(5, 110, d) + smoothstep(0, 6, d) * 0.4;
+    let y = base - 0.2 + ditch + ((n1 - 0.28) * theme.hills + (n2 - 0.5) * 2.5) * smoothstep(5, 110, d) + smoothstep(0, 6, d) * 0.4;
+    if (d <= 0) y -= 1.2;   // under another stretch's road surface: keep well below it
     if (water && Math.sign(lat) === water.side) {
-      y = y + (water.level - 7 - y) * smoothstep(6, 40, d);
+      y = y + (water.level - 7 - y) * smoothstep(6, 40, dOwn);
     }
     return y;
   }
-  return { height, clampLateral, water, minY, seed };
+
+  // Height of the drawn ground mesh at (s, lat): same columns (every tStep samples, chunk ends
+  // included) and rows (ROWS, clamped like the mesh), bilinear between the four corner heights.
+  function columnsAround(fi) {
+    const c0 = Math.floor(fi / CHUNK) * CHUNK, c1 = Math.min(n - 1, c0 + CHUNK);
+    let i0 = c0 + Math.floor((fi - c0) / tStep) * tStep;
+    i0 = Math.min(i0, c1);
+    const i1 = Math.min(i0 + tStep, c1);
+    return [i0, i1];
+  }
+  const colCache = new Array(n * 2);
+  function column(i, side) {
+    const key = i * 2 + (side > 0 ? 1 : 0);
+    let c = colCache[key];
+    if (!c) {
+      const s = Math.min(i * track.step, track.length);
+      const L = new Float32Array(ROWS.length), H = new Float32Array(ROWS.length);
+      for (let r = 0; r < ROWS.length; r++) {
+        L[r] = Math.abs(clampLateral(i, side * (hw + VERGE + ROWS[r])));
+        H[r] = rawHeight(s, side * L[r]);
+      }
+      c = colCache[key] = { L, H };
+    }
+    return c;
+  }
+  // row interval containing absLat in a column → [r, v] with v the fraction towards row r + 1
+  function rowOf(c, absLat) {
+    const { L } = c;
+    if (absLat <= L[0]) return [0, 0];
+    for (let r = 1; r < ROWS.length; r++) {
+      if (absLat <= L[r]) {
+        const span = L[r] - L[r - 1];
+        return [r - 1, span < 1e-3 ? 1 : (absLat - L[r - 1]) / span];
+      }
+    }
+    return [ROWS.length - 2, 1];
+  }
+  function height(s, lat) {
+    if (Math.abs(lat) <= hw + VERGE) return rawHeight(s, lat);
+    const fi = Math.min(n - 1, Math.max(0, s / track.step));
+    const [i0, i1] = columnsAround(fi);
+    const side = lat < 0 ? -1 : 1, a = Math.abs(lat);
+    const c0 = column(i0, side), c1 = column(i1, side);
+    const [r0, v0] = rowOf(c0, a), [r1, v1] = rowOf(c1, a);
+    const u = i1 === i0 ? 0 : Math.min(1, Math.max(0, (fi - i0) / (i1 - i0)));
+    if (r0 !== r1) {   // clamped rows differ between the columns: plain blend
+      const h0 = c0.H[r0] + (c0.H[r0 + 1] - c0.H[r0]) * v0, h1 = c1.H[r1] + (c1.H[r1 + 1] - c1.H[r1]) * v1;
+      return h0 + (h1 - h0) * u;
+    }
+    // triangles as in the mesh: right side split along (col i0, row r+1)–(col i1, row r),
+    // left side along (col i0, row r)–(col i1, row r+1)
+    const v = v0 + (v1 - v0) * u;
+    const h00 = c0.H[r0], h01 = c0.H[r0 + 1], h10 = c1.H[r0], h11 = c1.H[r0 + 1];
+    if (side > 0) {
+      if (u + v <= 1) return h00 + u * (h10 - h00) + v * (h01 - h00);
+      return h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+    }
+    if (u >= v) return h00 + u * (h10 - h00) + v * (h11 - h10);
+    return h00 + v * (h01 - h00) + u * (h11 - h01);
+  }
+  return { height, rawHeight, column, clampLateral, water, minY, seed, tStep };
 }
 
 export function buildRoad(track, theme, terrain, renderer, quality) {
@@ -73,7 +190,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
   const meanGrass = grassCols.reduce((a, c) => a.add(c), new THREE.Color(0, 0, 0)).multiplyScalar(1 / grassCols.length);
   const grassInv = new THREE.Color(1 / Math.max(0.05, meanGrass.r), 1 / Math.max(0.05, meanGrass.g), 1 / Math.max(0.05, meanGrass.b));
   const fieldCols = [new THREE.Color(0xc9b14a), new THREE.Color(0x9a7a3c), new THREE.Color(0x6f9a38), new THREE.Color(0xb8a050), new THREE.Color(0x4e7a2a)];
-  const tStep = quality === 'low' ? 3 : 2;
+  const tStep = terrain.tStep;
 
   for (let c0 = 0; c0 < n - 1; c0 += CHUNK) {
     const c1 = Math.min(n - 1, c0 + CHUNK);
@@ -135,7 +252,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
         for (const d of ROWS) {
           const lat = terrain.clampLateral(ii, side * (hw + VERGE + d));
           track.toWorld(s, lat, w);
-          const y = terrain.height(s, lat);
+          const y = terrain.column(ii, side).H[ROWS.indexOf(d)];
           tp.push(w.x, y, w.z);
           tuv.push(w.x / 4, w.z / 4);
           // colour: grass patches, fields far away, blend into haze colour

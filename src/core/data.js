@@ -46,6 +46,7 @@ export const RIVALS = [
   { name: 'Sputnik', color: 0xf77f00, skill: 0.58, aggression: 0.5, weapon: 0.2 },
 ];
 
+const MAX_HEADING = 1.25;
 // Builds the curve/hill layout of a track for a level. Deterministic per track+level.
 export function makeSegments(track, level) {
   const rng = mulberry32(track.seed * 31 + level * 977);
@@ -62,10 +63,17 @@ export function makeSegments(track, level) {
       len = randRange(rng, 140, 420);
       const k = randRange(rng, 0.0025, 0.0105) * track.curviness * (level >= 3 ? 1.12 : 1);
       let sign = rng() < 0.5 ? -1 : 1;
-      if (heading > 1.0) sign = -1; else if (heading < -1.0) sign = 1;
+      if (heading > 0.6) sign = -1; else if (heading < -0.6) sign = 1;
       curve = k * sign;
     }
     len = Math.min(len, room);
+    // The road always keeps heading "forward" (|heading| < ~72°): it can never loop back,
+    // cross itself or pass close to an earlier stretch. Clip the bend to the turn that is left.
+    if (curve) {
+      const left = Math.max(0.15, MAX_HEADING - heading * Math.sign(curve));
+      const turn = Math.abs(curve) * len * 0.82;
+      if (turn > left) curve *= left / turn;
+    }
     if (rng() < 0.65) {
       hill = randRange(rng, -1, 1) * track.hilliness * len * 0.07;
       if (elev + hill > 70) hill = -Math.abs(hill);

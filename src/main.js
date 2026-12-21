@@ -122,6 +122,11 @@ let resultTimer = 0;
 let recorder = null, replay = null, replayBack = null, ghostRec = null;
 const GHOST_HZ = 5;
 const ghostKey = (trackId, level) => 'roadrage-ghost:' + bestKey(trackId, level);
+// ghosts recorded on an older road layout would ride through the fields: drop them
+try {
+  const cur = ghostKey('x', 1).split(':').pop();
+  for (let i = storage.length - 1; i >= 0; i--) { const k = storage.key(i); if (k && k.startsWith('roadrage-ghost:') && !k.endsWith(':' + cur)) storage.removeItem(k); }
+} catch { /* storage blocked */ }
 function recordGhost() {
   const g = ghostRec;
   if (!g || g.race !== race || race.countdown > 0 || race.player.finished) return;

@@ -151,7 +151,10 @@ export function setPaint(save, color) {
 }
 
 // ---------- best times ----------
-export const bestKey = (trackId, level) => `${trackId}:${level}`;
+// LAYOUT: bumped whenever the track generator changes, so old records (and ghosts) on a
+// different road are not compared with the new one
+const LAYOUT = 2;
+export const bestKey = (trackId, level) => `${trackId}:${level}:v${LAYOUT}`;
 export function recordTime(save, trackId, level, time) {
   save.best ||= {};
   const k = bestKey(trackId, level);
