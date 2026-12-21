@@ -295,8 +295,14 @@ export function foliageTexture(renderer, kind = 'broad') {
         }
       }
     } else if (kind === 'grass') {
-      for (let k = 0; k < 140; k++) {
-        const x = 8 + rng() * (S - 16), hgt = H * (0.35 + rng() * 0.63), lean = (rng() - 0.5) * 50;
+      // a tuft, not a hedge: blades root near the middle, are tallest there and fan outwards,
+      // so the quad's outline never shows as a rectangle
+      for (let k = 0; k < 150; k++) {
+        const r = (rng() + rng() + rng()) / 3 - 0.5;            // -0.5..0.5, centre-weighted
+        const x = S / 2 + r * (S - 40);
+        const dome = Math.cos(r * Math.PI) ** 0.7;
+        const hgt = H * (0.18 + dome * (0.45 + rng() * 0.36));
+        const lean = r * 120 + (rng() - 0.5) * 36;
         const g = ctx.createLinearGradient(0, H, 0, H - hgt);
         const l = 24 + rng() * 18;
         g.addColorStop(0, `hsl(${80 + rng() * 15}, 38%, ${l * 0.7}%)`);

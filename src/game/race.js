@@ -453,7 +453,7 @@ export class Race {
     for (const pk of this.pickups) {
       if (pk.takenT > 0 || Math.abs(pk.s - r.s) > 1.8 || Math.abs(pk.x - r.x) > 1.1) continue;
       if (pk.kind === 'nitro') { if (r.nitro > 0.95) continue; r.nitro = Math.min(1, r.nitro + NITRO_GAIN.pickup); }
-      else { if (r.weapon) continue; r.weapon = pk.kind; }
+      else { if (r.weapon === pk.kind) continue; r.weapon = pk.kind; }   // a different weapon swaps the one in hand
       pk.takenT = PICKUP_RESPAWN;
       this.emit('pickup', { rider: r, kind: pk.kind });
       if (this.net === 'client' && r.isPlayer) this.outbox.push({ t: 'pick', i: pk.i });

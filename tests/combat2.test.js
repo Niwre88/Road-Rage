@@ -69,6 +69,16 @@ describe('pickups', () => {
     expect(pk.takenT).toBeGreaterThan(0);
     expect(race.drainEvents().some((e) => e.type === 'pickup')).toBe(true);
   });
+  it('a different weapon on the road swaps the one in hand', () => {
+    const race = mkRace();
+    const pk = race.pickups.find((p) => p.kind !== 'nitro');
+    const p = race.player;
+    race.countdown = 0;
+    p.weapon = pk.kind === 'chain' ? 'bat' : 'chain';
+    p.s = pk.s - 0.5; p.x = pk.x; p.speed = 2;
+    race.step(1 / 60, IDLE);
+    expect(p.weapon).toBe(pk.kind);
+  });
   it('are the same on every machine for the same race', () => {
     const a = mkRace({ seed: 99 }), b = mkRace({ seed: 99 });
     expect(a.pickups.map((p) => [p.s, p.kind])).toEqual(b.pickups.map((p) => [p.s, p.kind]));
