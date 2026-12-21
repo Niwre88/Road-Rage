@@ -1,4 +1,5 @@
 // DOM screens: title, track select, garage, settings, help, pause, results.
+import { WEATHERS, WEATHER_IDS } from '../game/weather.js';
 import { BIKES, TRACKS, LEVEL_COUNT, bikeById, trackLength } from '../core/data.js';
 import { repairCost, tradeIn, prizeFor } from '../game/progress.js';
 import { THEMES } from '../render/themes.js';
@@ -59,6 +60,11 @@ export function createMenus(root, device) {
       </div>`, on, 'dim-light');
   }
 
+  function weatherChips(cur, enabled) {
+    const opts = [['random', '🎲', 'Zufall'], ...WEATHER_IDS.map((id) => [id, WEATHERS[id].icon, WEATHERS[id].name])];
+    return opts.map(([id, icon, name]) => `<button class="chip ${id === cur ? 'on' : ''}" data-action="${enabled ? 'weather' : ''}" data-arg="${id}" ${enabled ? '' : 'disabled'}>${icon} ${esc(name)}</button>`).join('');
+  }
+
   function tracks(save, on) {
     const r = save.results[save.level] || {};
     const cards = TRACKS.map((t) => {
@@ -77,6 +83,7 @@ export function createMenus(root, device) {
       <div class="screen">
         <div class="head"><button class="btn back" data-action="back">‹ Zurück</button><h2>Level ${save.level} · Strecke wählen</h2></div>
         <p class="sub">Komm auf allen 5 Strecken unter die ersten 3 (${done}/5), dann steigst du auf. Strecke: ${(trackLength(save.level) / 1000).toFixed(1).replace('.', ',')} km · Preisgeld bis ${euro(prizeFor(1, save.level))}${save.level >= 2 ? ' · 🚨 Polizei unterwegs' : ''}</p>
+        <div class="weather-row"><small class="lbl">Wetter</small><div class="chips">${weatherChips(save.settings.weather || 'random', true)}</div></div>
         <div class="cards">${cards}</div>
         ${save.bikeDamage > 0 ? `<div class="repair-row">Motorrad-Zustand ${100 - Math.round(save.bikeDamage)}% <button class="btn small" data-action="repair" ${save.money < cost ? 'disabled' : ''}>Reparieren · ${euro(cost)}</button></div>` : ''}
         ${statusBar(save)}
@@ -265,6 +272,7 @@ export function createMenus(root, device) {
           <button class="btn small" data-action="share">${st.copied ? '✓ Link kopiert' : 'Einladungslink teilen'}</button></div>
         <ul class="players">${players}</ul>
         <div><small class="lbl">Strecke</small><div class="chips">${tracks}</div></div>
+        <div><small class="lbl">Wetter</small><div class="chips">${weatherChips(st.weather || 'random', st.isHost)}</div></div>
         ${st.isHost
           ? `<button class="btn primary big" data-action="start">Rennen starten</button>
              <p class="hint">${st.players.length < 2 ? 'Warte auf Mitspieler – oder starte allein gegen die KI.' : 'Freie Startplätze fahren KI-Gegner.'}</p>`

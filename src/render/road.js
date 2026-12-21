@@ -60,6 +60,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
     map: asphalt.map, normalMap: asphalt.normalMap, roughnessMap: asphalt.roughnessMap, normalScale: new THREE.Vector2(0.9, 0.9),
     roughness: 1, metalness: 0.0, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
+  if (theme.wet) wetRoad(roadMat, theme.wet, theme.night);
   const vergeMat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normalMap, roughness: 0.95, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const terrainMat = terrainMaterial(grass, dirt, rock, quality);
   const hw = track.halfWidth;
@@ -232,4 +233,39 @@ function terrainMaterial(grass, dirt, rock, quality) {
   };
   m.customProgramCacheKey = () => 'terrain-splat';
   return m;
+}
+
+// Rain: darker, glossy asphalt with standing puddles (mirror-like patches) and a faint sheen of running water.
+function wetRoad(m, wet, night) {
+  m.color.multiplyScalar(night ? 0.55 : 0.62);
+  m.roughness = 0.42;
+  m.envMapIntensity = night ? 2.2 : 1.6;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.wetness = { value: wet };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWetPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWetPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float wetness;
+        varying vec3 vWetPos;
+        float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float wNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(wHash(i), wHash(i + vec2(1, 0)), u.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), u.x), u.y);
+        }
+        float puddle() {
+          vec2 q = vWetPos.xz * 0.11;
+          float n = wNoise(q) * 0.6 + wNoise(q * 2.7 + 4.0) * 0.3 + wNoise(q * 7.1 + 9.0) * 0.1;
+          return smoothstep(0.56, 0.66, n) * wetness;
+        }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float pud = puddle();
+        diffuseColor.rgb *= mix(1.0, 0.55, pud);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.03, pud);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, normalize(vNormal), pud * 0.9));`);
+  };
+  m.customProgramCacheKey = () => 'wet-road';
 }

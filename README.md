@@ -1,5 +1,7 @@
 # Road Rage
 
+## ▶ [Jetzt spielen: niwre88.github.io/Road-Rage](https://niwre88.github.io/Road-Rage/)
+
 Motorrad-Kampfrennen im Browser – 3D-Grafik mit Three.js, läuft auf iPhone, Android und PC.
 
 - 8 Fahrer pro Rennen, Schläge nach links/rechts
@@ -9,6 +11,7 @@ Motorrad-Kampfrennen im Browser – 3D-Grafik mit Three.js, läuft auf iPhone, A
 - Preisgeld, Garage mit 6 Motorrädern, Reparaturen, Speicherstand im Browser
 - Steuerung wird automatisch erkannt: Touch (Lenkfeld oder Neigen, Auto-Gas), Tastatur, Gamepad
 - **Online-Rennen mit Freunden**: Raum erstellen, 4-stelligen Code oder Einladungslink teilen, bis zu 6 Personen, freie Plätze fahren KI-Gegner
+- **Wetter & Tageszeit**: Sonne, Regen (nasse, spiegelnde Straße, Gischt, weniger Grip), Nebel, Nacht (Scheinwerfer, Straßenlaternen, Sterne, Mond) und Gewitter mit Blitzen – wählbar oder zufällig
 - Lebendige Fahrer: legen sich in die Kurve, Knie raus, ducken sich bei Tempo, drehen den Kopf zum Gegner; Stürze mit Überschlag und Rutschen
 - Ladebalken beim Streckenaufbau; schafft ein Gerät keine ~25 fps, wird die Grafik (bei „Auto“) fürs nächste Rennen eine Stufe reduziert
 - Sound komplett synthetisch (WebAudio), keine externen Dateien

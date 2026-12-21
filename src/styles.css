@@ -293,3 +293,6 @@ kbd { display: inline-block; min-width: 26px; text-align: center; padding: 3px 7
 .emote-row button { width: auto !important; padding: 0 10px; font-size: 14px !important; font-weight: 700; color: #fff; }
 .bubble { position: absolute; left: 0; top: 0; pointer-events: none; padding: 5px 10px; border-radius: 12px; background: rgba(255,255,255,.92); color: #111; font-weight: 800; font-size: 14px; white-space: nowrap; transform-origin: 50% 100%; box-shadow: 0 4px 14px rgba(0,0,0,.35); transition: opacity .25s; }
 .bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(255,255,255,.92); }
+.weather-row { margin: 4px 0 10px; }
+.weather-row .lbl { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; opacity: .65; font-weight: 700; }
+.weather-row .chip.on { background: var(--y); color: #1a1405; border-color: transparent; font-weight: 800; }

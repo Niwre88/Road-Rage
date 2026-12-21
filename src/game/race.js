@@ -1,4 +1,5 @@
 // One race: riders, traffic, police, collisions, finish and result.
+import { pickWeather, weatherOf } from './weather.js';
 import { buildTrack } from '../track/track.js';
 import { makeSegments, RIVALS, BIKES } from '../core/data.js';
 import { mulberry32 } from '../core/rng.js';
@@ -36,8 +37,10 @@ export const RUNOUT = 320;
 const RAIL_X = 1.3; // guard rail distance beyond the asphalt edge
 
 export class Race {
-  constructor(trackDef, { level = 1, bike = BIKES[0], bikeDamage = 0, seed = Date.now() % 100000, segments, traffic = true, police = true, playerName = 'Du' } = {}) {
+  constructor(trackDef, { level = 1, bike = BIKES[0], bikeDamage = 0, seed = Date.now() % 100000, segments, traffic = true, police = true, playerName = 'Du', weather = 'random' } = {}) {
     this.trackDef = trackDef;
+    this.weather = pickWeather(weather, trackDef, seed, level);
+    this.grip = weatherOf(this.weather).grip;
     this.level = level;
     this.rng = mulberry32(seed);
     const segs = segments || makeSegments(trackDef, level);
@@ -78,6 +81,7 @@ export class Race {
         this.riders.push(r);
       }
     }
+    for (const r of this.riders) r.grip = this.grip;
     this.traffic = traffic ? new Traffic(rng, { density: 5 + level * 1.6, trackLength: this.finishS }) : null;
     if (this.traffic) this.traffic.update(0, this.player.s);
     // online: null (offline) | 'host' (authoritative) | 'client' (simulates only its own rider)
@@ -217,7 +221,7 @@ export class Race {
       let c = this.police.find((o) => o.id === st.id);
       if (!c) {
         c = createRider({ id: st.id, name: 'Polizei', bike: BIKES[Math.min(BIKES.length - 1, this.level)], s: st.s, x: st.x, color: 0x1d3c8f });
-        c.isCop = true; c.weapon = 'baton'; c.puppet = true;
+        c.isCop = true; c.weapon = 'baton'; c.puppet = true; c.grip = this.grip;
         this.police.push(c);
         if (Math.abs(st.s - this.player.s) < 300) this.emit('cop', { rider: c });
       }
@@ -285,6 +289,7 @@ export class Race {
     const cop = createRider({ id: 100 + this.copSeq++, name: 'Polizei', bike, s, x: -1.8, color: 0x1d3c8f });
     cop.ai = makeBrain({ skill: 0.9, aggression: 1, cop: true }, this.rng);
     cop.isCop = true;
+    cop.grip = this.grip;
     cop.weapon = 'baton';
     cop.speed = this.player.speed;
     this.police.push(cop);

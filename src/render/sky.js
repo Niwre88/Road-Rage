@@ -16,6 +16,10 @@ export function createSky(theme, quality) {
       cloudAmount: { value: theme.clouds },
       sunSize: { value: theme.sunDisk },
       time: { value: 0 },
+      stars: { value: theme.stars || 0 },
+      moon: { value: theme.moon || 0 },
+      cloudTint: { value: new THREE.Color(theme.cloudTint ?? 0xfcfbf8) },
+      flash: { value: 0 },
     },
     defines: { OCTAVES: quality === 'high' ? 6 : quality === 'medium' ? 4 : 3, CLOUD_LIGHT: quality === 'low' ? 0 : 1 },
     vertexShader: /* glsl */`
@@ -27,7 +31,9 @@ export function createSky(theme, quality) {
       }`,
     fragmentShader: /* glsl */`
       uniform vec3 top, horizon, haze, sunColor, sunDir;
-      uniform float cloudAmount, time, sunSize;
+      uniform float cloudAmount, time, sunSize, stars, moon, flash;
+      uniform vec3 cloudTint;
+      float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       varying vec3 vDir;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
@@ -59,6 +65,33 @@ export function createSky(theme, quality) {
         // sun: halo + disc
         col += sunColor * (pow(sd, 6.0) * 0.18 + pow(sd, 90.0) * 0.6 + pow(sd, 900.0) * 1.2) * sunSize;
         col += vec3(6.0, 5.6, 5.0) * smoothstep(0.99955, 0.99975, sd) * min(sunSize, 1.0);
+        // night: stars (round points in direction cells, twinkling) and a moon with a soft halo
+        float starVis = 1.0;
+        if (stars > 0.0 && d.y > 0.0) {
+          vec3 cp = d * 260.0;
+          vec3 cell = floor(cp);
+          float hs = hash3(cell);
+          if (hs > 0.985) {
+            vec3 c0 = cell + 0.5 + (vec3(hash3(cell + 1.3), hash3(cell + 2.7), hash3(cell + 5.1)) - 0.5) * 0.6;
+            float dd = length(cp - c0);
+            float tw = 0.65 + 0.35 * sin(time * (1.5 + hs * 4.0) + hs * 40.0);
+            float b = smoothstep(0.32, 0.0, dd) * (hs - 0.985) / 0.015 * tw;
+            col += mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.92, 0.8), hash3(cell + 9.0)) * b * 2.4 * stars * smoothstep(0.0, 0.25, d.y);
+          }
+          // faint milky band
+          float band = exp(-pow(dot(d, normalize(vec3(0.3, 0.6, 0.74))) * 4.0, 2.0));
+          col += vec3(0.05, 0.06, 0.09) * band * stars * (0.6 + 0.4 * noise(d.xz * 30.0 / (d.y + 0.2)));
+        }
+        if (moon > 0.0) {
+          float md = dot(d, sunDir);
+          col += vec3(0.25, 0.32, 0.5) * pow(max(md, 0.0), 40.0) * 0.35 * moon;
+          float disc = smoothstep(0.99935, 0.9996, md);
+          // craters: a little noise on the disc
+          vec3 tang = normalize(cross(sunDir, vec3(0.0, 1.0, 0.0)));
+          vec2 mp = vec2(dot(d - sunDir, tang), dot(d - sunDir, cross(tang, sunDir))) * 900.0;
+          float mare = 0.78 + 0.22 * noise(mp * 0.9 + 3.0);
+          col = mix(col, vec3(2.3, 2.35, 2.5) * mare, disc * moon);
+        }
         // clouds on a virtual dome
         if (d.y > 0.0) {
           vec2 uv = d.xz / (d.y + 0.1) * 1.3 + vec2(time * 0.006, time * 0.003);
@@ -71,12 +104,13 @@ export function createSky(theme, quality) {
             #else
               float lit = 0.9;
             #endif
-            vec3 cloudCol = mix(horizon * 0.72 + vec3(0.08), vec3(1.0, 0.99, 0.97), lit * 0.75);
+            vec3 cloudCol = mix(horizon * 0.72 + cloudTint * 0.08, cloudTint, lit * 0.75);
             cloudCol += sunColor * pow(sd, 5.0) * 0.55 * (1.2 - c);
             float fade = smoothstep(0.0, 0.22, d.y);
             col = mix(col, mix(haze, cloudCol, fade * 0.85 + 0.15), c * fade * 0.95);
           }
         }
+        col += vec3(0.75, 0.8, 1.0) * flash * (0.35 + 0.65 * smoothstep(-0.05, 0.4, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

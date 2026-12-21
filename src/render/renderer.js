@@ -5,7 +5,8 @@ import { createTerrainModel, buildRoad } from './road.js';
 import { buildScenery } from './scenery.js';
 import { createBikeModel, weaponGeometries } from './bikeModel.js';
 import { createCarModel, updateCarFx } from './carModel.js';
-import { themeOf } from './themes.js';
+import { themeOf, weatherTheme } from './themes.js';
+import { createRain, createSplashes, createStreetLamps, addVehicleGlows, createLightning } from './weatherFx.js';
 import { createPost } from './post.js';
 import { wind } from './vegetation.js';
 
@@ -22,7 +23,7 @@ export function createRenderer(canvas, device) {
   const maxDpr = quality === 'high' ? 2 : quality === 'medium' ? 1.6 : 1;
   let resScale = 1;
   const camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.1, 5000);
-  let scene = null, world = null, post = null;
+  let scene = null, world = null, post = null, onLightning = null;
 
   function resize() {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
@@ -71,7 +72,7 @@ export function createRenderer(canvas, device) {
     if (pending) { disposeScene(pending); pending = null; }
     disposeWorld();
     await step(0.04, 'Himmel');
-    const theme = themeOf(race.trackDef.theme);
+    const theme = weatherTheme(themeOf(race.trackDef.theme), race.weather || 'clear');
     const ns = new THREE.Scene();
     pending = ns;
     ns.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
@@ -117,13 +118,41 @@ export function createRenderer(canvas, device) {
     await step(0.5, 'Bäume & Häuser');
     const scenery = buildScenery(race.track, theme, terrain, race.roadside, renderer, quality, race.finishS);
     ns.add(scenery.group);
+    // at night unlit signs/banners would glow: make them lit (retro-reflective: bright in headlights)
+    if (theme.night) {
+      const swap = new Map();
+      scenery.group.traverse((o) => {
+        if (!o.isMesh) return;
+        const conv = (m) => {
+          if (!m || !m.isMeshBasicMaterial || !m.map || m.toneMapped === false) return m;
+          if (!swap.has(m)) swap.set(m, new THREE.MeshStandardMaterial({ map: m.map, roughness: 0.35, metalness: 0.2, side: m.side, envMapIntensity: 0.2 }));
+          return swap.get(m);
+        };
+        o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+      });
+    }
+    // weather / night
+    const fx = { rain: null, splashes: null, lamps: null, spot: null, lightning: null, flash: 0, theme };
+    if (theme.wet) {
+      fx.rain = createRain(quality, race.weather === 'storm', theme.night);
+      fx.splashes = createSplashes(race.track, quality);
+      ns.add(fx.rain.mesh, fx.splashes.mesh);
+    }
+    if (theme.night) {
+      fx.lamps = createStreetLamps(race.track, race.finishS, quality, seed);
+      ns.add(fx.lamps.group);
+      // the followed rider's headlight
+      fx.spot = new THREE.SpotLight(0xfff1dc, 260, 110, 0.42, 0.55, 1.25);
+      ns.add(fx.spot, fx.spot.target);
+    }
+    if (race.weather === 'storm') fx.lightning = createLightning((a) => { if (onLightning) onLightning(a); });
     await step(0.74, 'Motorräder');
 
     // riders
     const bikes = new Map();
-    for (const r of race.riders) bikes.set(r, makeBike(r));
+    for (const r of race.riders) bikes.set(r, makeBike(r, theme.night));
     const pickups = createPickups(ns, race);
-    const nworld = { race, pickups, theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(ns), shake: 0 };
+    const nworld = { race, pickups, theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(ns, theme), shake: 0, fx };
     ns.add(...[...bikes.values()].map((b) => b.root));
     await step(0.84, 'Shader');
     // compile every program up front (in parallel where the driver allows it) so the first seconds don't stutter
@@ -139,7 +168,15 @@ export function createRenderer(canvas, device) {
     onProgress(1, 'Los');
   }
 
-  function makeBike(r) {
+  function makeBike(r, night = false) {
+    const b = makeBikeModel(r);
+    if (night) {
+      addVehicleGlows(b.bike, { head: [[0, 0.82, -1.0]], tail: [[0, 1.03, 1.0]], headSize: 0.75, tailSize: 0.42 });
+      if (!r.isPlayer) addVehicleGlows(b.root, { beam: [-1.0, 16, 6, 0.32] });
+    }
+    return b;
+  }
+  function makeBikeModel(r) {
     const helmet = r.isPlayer ? 0xffd23f : new THREE.Color(r.color).offsetHSL(0.08, 0, 0.12).getHex();
     return createBikeModel({ color: r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1 });
   }
@@ -189,7 +226,7 @@ export function createRenderer(canvas, device) {
     for (const c of race.police) {
       seenCops.add(c);
       let b = world.cops.get(c);
-      if (!b) { b = makeBike(c); world.cops.set(c, b); scene.add(b.root); }
+      if (!b) { b = makeBike(c, world.theme.night); world.cops.set(c, b); scene.add(b.root); }
       placeOnTrack(b.root, track, c.s, c.x, c.state === 'crash' ? 0 : c.yaw);
       b.update(c, dt, { look: lookAt(c, race) });
     }
@@ -200,10 +237,14 @@ export function createRenderer(canvas, device) {
       for (const c of race.traffic.cars) {
         seen.add(c.id);
         let m = world.cars.get(c.id);
-        if (!m) { m = createCarModel(c.kind, c.color); world.cars.set(c.id, m); scene.add(m); }
+        if (!m) { m = createCarModel(c.kind, c.color); if (world.theme.night) carGlows(m); world.cars.set(c.id, m); scene.add(m); }
         placeOnTrack(m, track, c.s, c.x, c.yaw ?? (c.dir < 0 ? Math.PI : 0));
         m.visible = Math.abs(c.s - p.s) < VIEW_RANGE + 200;
-        if (m.visible) m.userData.update(dt, c.speed, c.braking || c.brakeT > 0);
+        if (m.visible) {
+          const br = c.braking || c.brakeT > 0;
+          m.userData.update(dt, c.speed, br);
+          if (m.userData.tailGlows) for (const g of m.userData.tailGlows) g.scale.setScalar(br ? 1.25 : 0.7);
+        }
       }
       for (const [id, m] of world.cars) if (!seen.has(id)) { scene.remove(m); world.cars.delete(id); }
     }
@@ -256,6 +297,40 @@ export function createRenderer(canvas, device) {
     world.particles.update(dt, race, track, camera);
     world.pickups.update(dt, p, track);
     updateCarFx(performance.now() / 1000);
+    syncWeather(dt, p, track);
+  }
+
+  // Glow sprites + road beam for a car at night (positions from the light geometry's bounds).
+  function carGlows(m) {
+    const { head, tail } = m.userData.lights;
+    head.geometry.computeBoundingBox(); tail.geometry.computeBoundingBox();
+    const hb = head.geometry.boundingBox, tb = tail.geometry.boundingBox;
+    const hy = (hb.min.y + hb.max.y) / 2, ty = (tb.min.y + tb.max.y) / 2;
+    const hx = hb.max.x - 0.14, tx = tb.max.x - 0.13;
+    addVehicleGlows(m, { head: [[-hx, hy, hb.min.z - 0.05], [hx, hy, hb.min.z - 0.05]], headSize: 1.1, beam: [hb.min.z, 26, 9, 0.45] });
+    const tg = addVehicleGlows(m, { tail: [[-tx, ty, tb.max.z + 0.05], [tx, ty, tb.max.z + 0.05]], tailSize: 0.7 });
+    m.userData.tailGlows = tg;
+  }
+
+  const spotV = new THREE.Vector3();
+  function syncWeather(dt, p, track) {
+    const fx = world.fx;
+    fx.flash = fx.lightning ? fx.lightning.update(dt) : 0;
+    if (fx.rain) fx.rain.update(dt, camera, fx.flash);
+    if (fx.splashes) fx.splashes.update(dt, p.s, renderer.domElement.height);
+    if (fx.lamps) fx.lamps.update(p.s);
+    if (fx.spot) {
+      const b = world.bikes.get(p) || world.cops.get(p);
+      if (b && p.state !== 'crash') {
+        b.bike.updateWorldMatrix(true, false);
+        fx.spot.position.copy(spotV.set(0, 0.95, -0.9).applyMatrix4(b.bike.matrixWorld));
+        fx.spot.target.position.copy(spotV.set(0, 0.0, -26).applyMatrix4(b.root.matrixWorld));
+        fx.spot.intensity = 260;
+      } else fx.spot.intensity = 0;
+    }
+    // lightning brightens sky, ambient and the rain
+    world.sky.material.uniforms.flash.value = fx.flash;
+    world.hemi.intensity = fx.theme.hemi[2] * (1 + fx.flash * 6);
   }
 
   // dynamic resolution
@@ -280,6 +355,7 @@ export function createRenderer(canvas, device) {
     renderer, camera, setRace, sync, render, resize, quality,
     get scene() { return scene; },
     get perf() { return { frameAvg, resScale }; },
+    set onLightning(fn) { onLightning = fn; },
     // screen position above a rider's head (for speech bubbles), or null when off screen
     project(r) {
       if (!world) return null;
@@ -343,7 +419,7 @@ function createPickups(scene, race) {
 }
 
 // Small pooled sprite particles: dust (off-road), smoke (crash), sparks (rail).
-function createParticles(scene) {
+function createParticles(scene, theme = {}) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
@@ -351,7 +427,7 @@ function createParticles(scene) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c);
   const pool = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < (theme.wet ? 170 : 90); i++) {
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
     m.visible = false;
     scene.add(m);
@@ -359,18 +435,21 @@ function createParticles(scene) {
   }
   let idx = 0;
   const w = {};
-  function spawn(x, y, z, color, size, life, vx, vy, vz, grow, glow = false) {
+  function spawn(x, y, z, color, size, life, vx, vy, vz, grow, glow = false, alpha = 0.7) {
     const p = pool[idx = (idx + 1) % pool.length];
     p.m.position.set(x, y, z);
     p.m.material.color.set(color);
     if (glow) p.m.material.color.multiplyScalar(3);
+    else if (theme.night) p.m.material.color.multiplyScalar(0.3);
     p.m.material.blending = glow ? THREE.AdditiveBlending : THREE.NormalBlending;
     p.m.material.toneMapped = !glow;
     p.m.scale.setScalar(size);
     p.m.visible = true;
-    Object.assign(p, { life, max: life, vx, vy, vz, grow, size });
+    Object.assign(p, { life, max: life, vx, vy, vz, grow, size, alpha });
   }
   let acc = 0;
+  const sprayCol = theme.night ? 0x4a5462 : 0xc9d1da;
+  const dustCol = theme.night ? 0x5a5144 : 0xc8b496;
   return {
     emit(kind, track, r) {
       track.toWorld(r.s, r.x, w);
@@ -385,11 +464,27 @@ function createParticles(scene) {
       acc += dt;
       if (acc > 0.05) {
         acc = 0;
+        const focus = race.player;
+        if (theme.wet && race.traffic) for (const c of race.traffic.cars) {
+          if (c.parked || c.speed < 10 || Math.abs(c.s - focus.s) > 90) continue;
+          for (const sx of [-0.75, 0.75]) {
+            track.toWorld(c.s - c.dir * 2.1, c.x + sx, w);
+            const y = track.sample(c.s).y;
+            spawn(w.x, y + 0.3, w.z, sprayCol, 0.7, 0.5, (Math.random() - 0.5) * 1.6, 1.0, (Math.random() - 0.5) * 1.6, 2.4, false, 0.3);
+          }
+        }
         for (const r of race.riders) {
-          if (r.offroad && r.speed > 5 && r.state === 'ride' && Math.abs(r.s - race.player.s) < 120) {
+          if (r.state !== 'ride' || Math.abs(r.s - focus.s) > 120) continue;
+          if (r.offroad && r.speed > 5) {
             track.toWorld(r.s - 0.8, r.x, w);
             const y = track.sample(r.s).y;
-            spawn(w.x, y + 0.3, w.z, 0xc8b496, 0.9, 0.9, (Math.random() - 0.5) * 1.5, 0.8, (Math.random() - 0.5) * 1.5, 2.5);
+            spawn(w.x, y + 0.3, w.z, theme.wet ? 0x6d6152 : dustCol, 0.9, 0.9, (Math.random() - 0.5) * 1.5, 0.8, (Math.random() - 0.5) * 1.5, 2.5);
+          } else if (theme.wet && r.speed > 12) {
+            // rooster tail of spray off the rear tyre
+            const k = Math.min(1, (r.speed - 12) / 40);
+            track.toWorld(r.s - 1.0, r.x + (Math.random() - 0.5) * 0.2, w);
+            const y = track.sample(r.s).y;
+            if (Math.random() < 0.6) spawn(w.x, y + 0.2, w.z, sprayCol, 0.35 + k * 0.35, 0.45, (Math.random() - 0.5) * 1.0, 0.6 + k * 1.2, (Math.random() - 0.5) * 1.0, 2.4, false, 0.28);
           }
         }
       }
@@ -400,7 +495,7 @@ function createParticles(scene) {
         p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
         if (p.grow < 0.5) p.vy -= 9.8 * dt;
         p.m.scale.setScalar(p.size * (1 + (1 - k) * p.grow));
-        p.m.material.opacity = k * 0.7;
+        p.m.material.opacity = k * p.alpha;
       }
     },
   };

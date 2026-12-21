@@ -16,7 +16,7 @@ export function buildOnlineRace(cfg, localId, role) {
   const host = cfg.humans.find((h) => h.id === 0);
   const race = new Race(trackById(cfg.trackId), {
     level: cfg.level, seed: cfg.seed, bike: bikeById(host.bikeId), bikeDamage: 0, playerName: host.name,
-    traffic: cfg.traffic !== false, police: cfg.police !== false,
+    traffic: cfg.traffic !== false, police: cfg.police !== false, weather: cfg.weather || 'clear',
   });
   for (const h of cfg.humans) race.makeHuman(h.id, { name: h.name, bike: bikeById(h.bikeId), color: HUMAN_COLORS[h.id % HUMAN_COLORS.length] });
   race.setLocal(localId);

@@ -43,3 +43,48 @@ export const THEMES = {
 };
 for (const [id, t] of Object.entries(THEMES)) t.id = id;
 export const themeOf = (id) => THEMES[id] || THEMES.meadow;
+
+// A track theme re-lit for the race's weather / time of day.
+const mix = (a, b, t) => {
+  const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  return (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
+};
+export function weatherTheme(base, weather) {
+  const t = { ...base, sun: { ...base.sun }, grade: { ...(base.grade || {}) }, weather };
+  t.stars = 0; t.moon = 0; t.cloudTint = 0xfcfbf8; t.wet = 0; t.night = false;
+  if (weather === 'rain' || weather === 'storm') {
+    t.skyTop = 0x55606b; t.skyHorizon = 0x9aa3ab; t.fog = 0x8d979f;
+    t.fogNear = 30; t.fogFar = 560; t.clouds = 1.15; t.sunDisk = 0; t.cloudTint = 0xa9b0b7;
+    t.sun.intensity = base.sun.intensity * 0.32; t.sun.color = 0xdfe6ee;
+    t.hemi = [0xb8c4cf, mix(base.hemi[1], 0x333a33, 0.5), 1.2];
+    t.mountains = base.mountains.map((c) => mix(c, 0x8d979f, 0.55));
+    t.grade = { ...t.grade, saturation: 0.82, contrast: 1.06, gain: [0.97, 1.0, 1.03], bloom: 0.25 };
+    t.exposure = 1.05;
+    t.wet = 1;
+  }
+  if (weather === 'fog') {
+    t.skyTop = mix(base.skyTop, 0xc8d0d6, 0.7); t.skyHorizon = 0xd4dade; t.fog = 0xc4ccd1;
+    t.fogNear = 4; t.fogFar = 230; t.clouds = 0.9; t.sunDisk = 0.35; t.cloudTint = 0xe6e9ec;
+    t.sun.intensity = base.sun.intensity * 0.5;
+    t.hemi = [0xdfe6ea, mix(base.hemi[1], 0x6a7066, 0.4), 1.35];
+    t.grade = { ...t.grade, saturation: 0.86, contrast: 1.02, bloom: 0.35 };
+    t.fogDense = true;
+  }
+  if (weather === 'night' || weather === 'storm') {
+    const storm = weather === 'storm';
+    t.night = true;
+    t.skyTop = storm ? 0x05070b : 0x020611; t.skyHorizon = storm ? 0x161b22 : 0x0e1c33; t.fog = storm ? 0x0b0f14 : 0x0a1424;
+    t.fogNear = storm ? 20 : 40; t.fogFar = storm ? 380 : 620;
+    t.clouds = storm ? 1.1 : 0.3; t.cloudTint = storm ? 0x1c2128 : 0x26324a;
+    t.sunDisk = 0; t.stars = storm ? 0 : 1; t.moon = storm ? 0 : 1;
+    t.sun = { color: 0x8fa8dc, intensity: storm ? 0.12 : 0.42, dir: [-0.35, 0.62, -0.7] };
+    t.hemi = [storm ? 0x30384a : 0x3a4f7a, 0x0b0d10, storm ? 0.4 : 0.5];
+    t.mountains = base.mountains.map((c) => mix(c, 0x0b1220, 0.82));
+    t.far = mix(base.far, 0x05080c, 0.75);
+    t.grade = { ...t.grade, saturation: 0.9, contrast: 1.12, gain: [0.95, 0.99, 1.08], lift: [0, 0.004, 0.014], bloom: 0.75 };
+    t.exposure = 1.18;
+    t.lights = true;
+  }
+  return t;
+}

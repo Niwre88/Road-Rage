@@ -10,6 +10,7 @@ import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menus.js';
 import { WEAPON_NAMES, WEAPON_ICONS, WEAPONS } from './game/combat.js';
+import { pickWeather, weatherOf } from './game/weather.js';
 import { buildOnlineRace, HUMAN_COLORS, SEND_HZ, normalizeCode, EMOTES, TAUNTS } from './net/online.js';
 
 const FIXED = 1 / 60;
@@ -111,6 +112,7 @@ function newRace(trackId, isDemo = false) {
     bikeDamage: isDemo ? 0 : save.bikeDamage,
     seed: (Date.now() % 100000) | 0,
     playerName: 'Du',
+    weather: isDemo ? 'random' : (save.settings.weather || 'random'),
   });
   if (isDemo) r.player.ai = makeBrain({ skill: 0.85, aggression: 0.7 }, r.rng);
   return r;
@@ -170,11 +172,15 @@ async function launchRace(r) {
   audio.unlock();
   showLoader(r.trackDef.name);
   slowT = 0;
+  gfx.onLightning = (a) => { if (audio.thunder) audio.thunder(a); input.buzz(60, a * 0.4); };
   if (!(await loadWorld(r, setLoad))) return false;
   hideLoader();
   hud.show(true);
   if (r.hold) hud.message('Warte auf die anderen …', '', 60);
   else hud.message('Bereit?', 'big', 1.2);
+  const W = weatherOf(r.weather);
+  if (W.id !== 'clear') setTimeout(() => { if (race === r) hud.message(`${W.icon} ${W.name}${W.wet ? ' – nasse Straße, weniger Grip!' : W.night ? ' – fahr nach Licht!' : ' – Sicht schlecht!'}`, 'small', 2.6); }, 1300);
+  audio.weather && audio.weather(W);
   mode = 'race';
   acc = 0;
   resultTimer = 0;
@@ -274,7 +280,7 @@ async function startHosting() {
       message: hostMessage,
       error: (t) => { onlineState.error = t; if (mode === 'lobby') showLobby(); },
     });
-    net = { role: 'host', link, myId: 0, code: link.code, trackId: lastTrackId, players: [{ id: 0, ...me(), color: colorOf(0) }], inRace: false, sendT: 0, ready: new Set() };
+    net = { role: 'host', link, myId: 0, code: link.code, trackId: lastTrackId, weather: save.settings.weather || 'random', players: [{ id: 0, ...me(), color: colorOf(0) }], inRace: false, sendT: 0, ready: new Set() };
     onlineState.busy = '';
     showLobby();
   } catch (e) {
@@ -300,16 +306,17 @@ let copiedT = 0;
 function showLobby() {
   if (!net) return;
   mode = 'lobby';
-  menus.lobby({ code: net.code, isHost: net.role === 'host', players: net.players, trackId: net.trackId, myId: net.myId, error: onlineState.error, copied: Date.now() - copiedT < 2500 }, {
+  menus.lobby({ code: net.code, isHost: net.role === 'host', players: net.players, trackId: net.trackId, weather: net.weather || 'random', myId: net.myId, error: onlineState.error, copied: Date.now() - copiedT < 2500 }, {
     leave: () => { click(); leaveOnline(); },
     track: (id) => { click(); net.trackId = id; lobbyChanged(); },
+    weather: (id) => { click(); net.weather = id; lobbyChanged(); },
     start: () => { click(); hostStart(); },
     share: () => { click(); shareRoom(); },
   });
 }
 function lobbyChanged() {
   if (!net) return;
-  if (net.role === 'host') net.link.broadcast({ t: 'lobby', players: net.players, trackId: net.trackId });
+  if (net.role === 'host') net.link.broadcast({ t: 'lobby', players: net.players, trackId: net.trackId, weather: net.weather });
   if (mode === 'lobby') showLobby();
 }
 async function shareRoom() {
@@ -340,6 +347,7 @@ function clientMessage(m) {
     case 'lobby':
       net.players = m.players.map((p) => ({ ...p, name: cleanName(p.name) }));
       net.trackId = m.trackId;
+      net.weather = typeof m.weather === 'string' ? m.weather : 'random';
       if (mode === 'lobby') showLobby();
       break;
     case 'start': startOnlineRace(m.cfg); break;
@@ -352,7 +360,8 @@ function clientMessage(m) {
 }
 
 function hostStart() {
-  const cfg = { trackId: net.trackId, seed: (Date.now() % 100000) | 0, level: save.level, humans: net.players.map((p) => ({ id: p.id, name: p.name, bikeId: p.bikeId })) };
+  const seed = (Date.now() % 100000) | 0;
+  const cfg = { trackId: net.trackId, seed, level: save.level, weather: pickWeather(net.weather || 'random', trackById(net.trackId), seed, save.level), humans: net.players.map((p) => ({ id: p.id, name: p.name, bikeId: p.bikeId })) };
   net.ready = new Set();
   net.hostLoaded = false;
   net.link.broadcast({ t: 'start', cfg });
@@ -475,6 +484,7 @@ function showTracks() {
   menus.tracks(save, {
     back: () => { click(); showTitle(); },
     pick: (id) => { click(); startRace(id); },
+    weather: (id) => { click(); save.settings.weather = id; persist(); showTracks(); },
     repair: () => { repairBike(save); persist(); audio.sfx('cash'); showTracks(); },
   });
 }
