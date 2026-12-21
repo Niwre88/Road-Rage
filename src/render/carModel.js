@@ -127,6 +127,21 @@ function build(kind, color) {
     }
     wz.forEach((z) => [-1, 1].forEach((sx) => W_(r, 0.22, sx * (W / 2 - 0.11), r, z, sx)));
     if (!t) t = trims(L, W, 0.72);
+    // mirrors, door handles, rubbing strips, a chrome line under the windows
+    const det = [];
+    const doors = car ? [-0.35, 0.55] : [-0.1];
+    for (const sx of [-1, 1]) {
+      const hood = car ? -0.95 : -0.7;
+      det.push(col(rbox(0.16, 0.1, 0.09, 0.03, sx * (W / 2 + 0.06), 0.98, hood + 0.22), color));            // mirror housing
+      det.push(col(rbox(0.012, 0.075, 0.07, 0.01, sx * (W / 2 + 0.105), 0.98, hood + 0.27), 0x404850));      // mirror glass
+      det.push(col(rbox(0.06, 0.03, 0.05, 0.01, sx * (W / 2 + 0.02), 0.95, hood + 0.2), TRIM));               // mirror arm
+      for (const z of doors) det.push(col(rbox(0.02, 0.028, 0.13, 0.01, sx * (W / 2 + 0.004), 0.83, z), 0x9aa0a8));   // handles
+      det.push(col(rbox(0.02, 0.045, L * 0.56, 0.015, sx * (W / 2 + 0.002), 0.56, car ? 0 : 0.1), TRIM));     // rubbing strip
+      det.push(col(rbox(0.012, 0.014, car ? 1.95 : 2.1, 0.006, sx * (W / 2 * 0.9 + 0.004), 0.935, car ? 0.22 : 0.45), 0xb8bec6));   // window chrome
+    }
+    det.push(col(rbox(0.36, 0.09, 0.02, 0.01, 0, 0.42, -L / 2 - 0.05), 0xf0f0e8));                            // front plate
+    for (const sx of [-1, 1]) det.push(col(new THREE.CircleGeometry(0.045, 12).translate(sx * (W / 2 - 0.25), 0.4, -L / 2 - 0.035).rotateY(0), 0xdfe6ee));   // fog lights
+    extra = extra ? mergeGeometries([extra, ...det]) : mergeGeometries(det);
   } else if (kind === 'pickup') {
     const L = 5.4, W = 1.98, r = 0.38;
     const wz = [-1.7, 1.55];
@@ -153,6 +168,21 @@ function build(kind, color) {
     });
     const arches = wz.flatMap((z) => [-1, 1].map((sx) => col(new THREE.CircleGeometry(r + 0.07, 20, 0, Math.PI).rotateY(sx * Math.PI / 2).translate(sx * 1.005, r + 0.02, z), 0x0a0a0a)));
     body = mergeGeometries([lower, ...arches]);
+    const det = [];
+    for (const sx of [-1, 1]) {
+      det.push(col(rbox(0.025, 0.6, 0.72, 0.04, sx * 1.0, 1.63, -h + 0.97), GLASS));                     // cab door window
+      det.push(col(rbox(0.025, 0.44, 1.2, 0.04, sx * 1.0, 1.63, -h + 2.25), GLASS));                     // side windows
+      det.push(col(rbox(0.025, 0.44, 0.9, 0.04, sx * 1.0, 1.63, h - 1.0), GLASS));
+      det.push(col(rbox(0.02, 1.3, 0.02, 0.008, sx * 1.004, 1.15, -h + 1.4), 0x101114));                 // door seams
+      det.push(col(rbox(0.02, 1.3, 0.02, 0.008, sx * 1.004, 1.15, -h + 1.62 + 1.1), 0x101114));
+      det.push(col(rbox(0.03, 0.03, 0.18, 0.01, sx * 1.01, 1.12, -h + 1.25), 0x2a2b2e));                 // handle
+      det.push(col(rbox(0.04, 0.24, 0.14, 0.03, sx * 1.1, 1.65, -h + 0.55), 0x1a1b1e));                   // big mirrors
+      det.push(col(rbox(0.12, 0.03, 0.03, 0.01, sx * 1.03, 1.6, -h + 0.58), 0x1a1b1e));
+      det.push(col(rbox(0.025, 0.07, h * 1.6, 0.02, sx * 1.003, 0.66, 0), TRIM));                       // rubbing strip
+    }
+    det.push(col(rbox(1.5, 0.55, 0.025, 0.04, 0, 1.6, h + 0.005), GLASS));                              // rear windows
+    det.push(col(rbox(0.02, 1.35, 0.03, 0.008, 0, 1.15, h + 0.012), 0x101114));                          // rear door split
+    extra = mergeGeometries(det);
     wz.forEach((z) => [-1, 1].forEach((sx) => W_(r, 0.24, sx * (W / 2 - 0.12), r, z, sx)));
     t = trims(L, W, 0.85);
   } else {
@@ -172,6 +202,30 @@ function build(kind, color) {
     const trailer = colorBy(new RoundedBoxGeometry(W, 2.9, L - 2.5, 2, 0.05).translate(0, 2.25, 1.2), (x, y) => (y < 0.9 ? TRIM : 0xe9e9e4));
     const chassis = col(new THREE.BoxGeometry(W - 0.2, 0.3, L).translate(0, 0.62, 0), 0x222222);
     body = mergeGeometries([cab, trailer, chassis]);
+    const det = [];
+    const tz0 = 1.2 - (L - 2.5) / 2, tz1 = 1.2 + (L - 2.5) / 2;
+    // trailer: vertical ribs, a coloured band, rear doors with lock bars, side guards and underrun bar
+    for (let z = tz0 + 0.4; z < tz1 - 0.2; z += 0.62) for (const sx of [-1, 1]) det.push(col(rbox(0.03, 2.75, 0.06, 0.01, sx * (W / 2 + 0.012), 2.25, z), 0xcfd0cc));
+    for (const sx of [-1, 1]) {
+      det.push(col(rbox(0.035, 0.32, L - 2.7, 0.02, sx * (W / 2 + 0.02), 2.9, 1.2), color));                   // livery band
+      det.push(col(rbox(0.03, 0.05, L - 2.7, 0.015, sx * (W / 2 + 0.03), 2.68, 1.2), 0x2a2b2e));
+      det.push(col(rbox(0.05, 0.08, 2.6, 0.02, sx * (W / 2 - 0.08), 0.62, 0.3), 0x9aa0a8));                    // side guard rails
+      det.push(col(rbox(0.05, 0.08, 2.6, 0.02, sx * (W / 2 - 0.08), 0.42, 0.3), 0x9aa0a8));
+      det.push(col(new THREE.CylinderGeometry(0.28, 0.28, 1.1, 16).rotateX(Math.PI / 2).translate(sx * (W / 2 - 0.3), 0.75, -h + 2.55), 0xb8bec6));   // fuel tanks
+      det.push(col(new THREE.CylinderGeometry(0.07, 0.07, 1.4, 10).translate(sx * (W / 2 - 0.12), 3.0, -h + 2.25), 0xa8adb4));   // exhaust stacks
+      det.push(col(rbox(0.05, 0.42, 0.2, 0.03, sx * (W / 2 + 0.2), 2.35, -h + 0.25), 0x1a1b1e));               // mirrors
+      det.push(col(rbox(0.22, 0.04, 0.04, 0.015, sx * (W / 2 + 0.08), 2.5, -h + 0.25), 0x1a1b1e));
+      det.push(col(rbox(0.03, 0.55, 0.035, 0.01, sx * 0.62, 2.0, tz1 + 0.02), 0x9aa0a8));                       // lock bars
+    }
+    det.push(col(rbox(0.03, 2.7, 0.03, 0.01, 0, 2.25, tz1 + 0.012), 0x8a8c88));                                // door split
+    det.push(col(rbox(W - 0.2, 0.12, 0.1, 0.03, 0, 0.55, tz1 + 0.05), 0xc8c9c4));                             // underrun bar
+    // cab front: grille with chrome slats, a crisp windscreen, sun visor, bumper
+    det.push(col(rbox(1.5, 0.75, 0.04, 0.05, 0, 1.25, -h - 0.01), 0x1a1b1e));
+    for (let k = 0; k < 5; k++) det.push(col(rbox(1.42, 0.03, 0.03, 0.01, 0, 0.97 + k * 0.14, -h - 0.035), 0xb8bec6));
+    det.push(col(rbox(2.05, 0.85, 0.03, 0.06, 0, 2.2, -h - 0.012), GLASS));
+    det.push(col(rbox(2.2, 0.12, 0.25, 0.04, 0, 2.72, -h + 0.02), color));
+    det.push(col(rbox(W - 0.1, 0.3, 0.2, 0.05, 0, 0.62, -h - 0.04), 0x2a2b2e));
+    extra = mergeGeometries(det);
     wz.forEach((z) => [-1, 1].forEach((sx) => W_(r, 0.32, sx * (W / 2 - 0.16), r, z, sx)));
     t = trims(L, W, 0.95, { truckFront: true });
   }
