@@ -186,6 +186,9 @@ kbd { display: inline-block; min-width: 26px; text-align: center; padding: 3px 7
 .bar.rival { opacity: 0; transition: opacity .2s; }
 .bar.rival.on { opacity: 1; }
 .bar i.rhp { background: linear-gradient(90deg, #ff9f1a, #ffd23f); }
+.bar i.nos { background: linear-gradient(90deg, #1e90ff, #7fe8ff); }
+.bar.nitro.full i.nos { box-shadow: 0 0 10px rgba(120,230,255,.9), 0 0 0 1px rgba(255,255,255,.3); }
+.bar.nitro.boost { box-shadow: 0 0 18px rgba(80,200,255,.75); }
 
 .race-buttons { position: absolute; top: calc(52px + var(--sa-t)); left: calc(12px + var(--sa-l)); display: none; gap: 8px; pointer-events: auto; }
 .race-buttons.on { display: flex; }
@@ -207,6 +210,11 @@ kbd { display: inline-block; min-width: 26px; text-align: center; padding: 3px 7
 .tc-punch { width: min(18vw, 92px); height: min(18vh, 80px); font-size: 26px; border-color: rgba(255,210,63,.7); }
 .tc-gas { width: min(20vw, 104px); height: min(22vh, 96px); font-size: 16px; background: rgba(56,209,106,.25); border-color: rgba(56,209,106,.8); }
 .tc-brake { width: min(18vw, 92px); height: min(22vh, 96px); font-size: 13px; background: rgba(255,77,46,.22); border-color: rgba(255,77,46,.8); }
+.tc-kick { width: min(18vw, 92px); height: min(12vh, 52px); font-size: 20px; flex-direction: row; gap: 4px; border-color: rgba(255,140,60,.7); }
+.tc-kick small { font-size: 9px; }
+.tc-nitro { position: absolute; left: calc(14px + var(--sa-l)); bottom: calc(28px + min(30vh, 150px) + var(--sa-b)); width: 74px; height: 74px; border-radius: 50%; font-size: 24px; overflow: hidden; border-color: rgba(80,200,255,.8); }
+.tc-nitro-fill { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(40,160,255,.55), rgba(120,230,255,.35)); transform-origin: bottom; transform: scaleY(0); z-index: -1; transition: transform .15s; }
+.touch-ui.boosting .tc-nitro { box-shadow: 0 0 24px rgba(90,210,255,.9); }
 
 /* touch layout tweaks: dashboard smaller and centred between the thumbs */
 .hud-touch .hud-dash { width: min(360px, 34vw); height: min(110px, 22vh); }

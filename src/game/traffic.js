@@ -70,12 +70,15 @@ export class Traffic {
     for (const c of this.cars) {
       // keep distance to the car in front in the same lane
       let target = c.baseSpeed;
+      if (c.parked) continue;
       for (const o of this.cars) {
-        if (o === c || o.lane !== c.lane) continue;
-        const gap = (o.s - c.s) * c.dir;
-        if (gap > 0 && gap < 30) target = Math.min(target, o.speed * (gap < 14 ? 0.85 : 1));
+        if (o === c) continue;
+        if (o.parked ? Math.abs(o.x - c.x) > o.width / 2 + c.width / 2 : o.lane !== c.lane) continue;
+        const gap = (o.s - c.s) * c.dir - (o.parked ? o.len / 2 + c.len / 2 : 0);
+        if (gap > 0 && gap < 30) target = Math.min(target, o.parked ? (gap < 8 ? 0 : 6) : o.speed * (gap < 14 ? 0.85 : 1));
       }
       if (c.brakeT > 0) { c.brakeT -= dt; target = Math.min(target, 6); }
+      c.braking = target < c.speed - 0.3;
       c.speed += Math.max(-8 * dt, Math.min(3 * dt, target - c.speed));
       c.s += c.dir * c.speed * dt;
       c.honkT = Math.max(0, c.honkT - dt);

@@ -138,15 +138,19 @@ export function createMenus(root, device) {
         <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Lenken</td></tr>
         <tr><td><kbd>A</kbd> / <kbd>Q</kbd></td><td>Schlag nach links</td></tr>
         <tr><td><kbd>D</kbd> / <kbd>E</kbd></td><td>Schlag nach rechts</td></tr>
+        <tr><td><kbd>Y</kbd> / <kbd>Z</kbd> · <kbd>X</kbd></td><td>Tritt links · rechts</td></tr>
+        <tr><td><kbd>Leertaste</kbd> / <kbd>Shift</kbd></td><td>Nitro</td></tr>
         <tr><td><kbd>C</kbd></td><td>Kamera wechseln</td></tr>
         <tr><td><kbd>P</kbd> / <kbd>Esc</kbd></td><td>Pause</td></tr>
         <tr><td><kbd>M</kbd></td><td>Ton an/aus</td></tr>
-        <tr><td>🎮</td><td>Gamepad: Stick lenken, RT Gas, LT Bremse, LB/X & RB/B schlagen</td></tr>
+        <tr><td>🎮</td><td>Gamepad: Stick lenken, RT Gas, LT Bremse, X/B schlagen, LB/RB treten, Y Nitro, Select Kamera</td></tr>
       </table>`;
     const touch = `
       <ul class="touch-help">
         <li><b>Links:</b> Lenkfeld – Daumen nach links oder rechts schieben (oder „Neigen“ in den Einstellungen).</li>
-        <li><b>Rechts:</b> GAS und BREMSE, darüber 👊 links und 👊 rechts. Mit Auto-Gas fährst du automatisch Vollgas, solange du nicht bremst.</li>
+        <li><b>Rechts:</b> GAS und BREMSE, darüber 👊 links/rechts und ganz oben 🦵 Tritt links/rechts. Mit Auto-Gas fährst du automatisch Vollgas, solange du nicht bremst.</li>
+        <li><b>⚡ Nitro</b> über dem Lenkfeld: gedrückt halten, solange der Tank reicht.</li>
+        <li>Ein Bluetooth-Gamepad funktioniert auch am Handy – dann verschwinden die Touch-Tasten.</li>
         <li>Am besten im <b>Querformat</b> spielen.</li>
       </ul>`;
     show(`
@@ -155,8 +159,11 @@ export function createMenus(root, device) {
         ${device.touch ? touch : kb}
         <ul class="rules">
           <li>Schlag Gegner vom Motorrad, wenn sie neben dir fahren. Viele Rivalen sind bewaffnet: <b>Knüppel</b>, <b>Kette</b>, <b>Baseballschläger</b>, <b>Eisenrohr</b> oder <b>Brecheisen</b>. Die Polizei hat einen <b>Schlagstock</b>.</li>
+          <li><b>Tritt:</b> wenig Schaden, aber er schubst den Gegner zur Seite – in die Leitplanke, in den Gegenverkehr oder vom Motorrad.</li>
+          <li><b>Nitro</b> füllt sich durch Treffer und K.O.s. Am Straßenrand liegen außerdem Waffen und Nitro-Kanister zum Aufsammeln.</li>
           <li>Knock einen bewaffneten Fahrer aus, dann gehört seine Waffe dir. Triffst du ihn mitten im Ausholen, kannst du sie ihm auch direkt aus der Hand reißen.</li>
           <li>Achtung vor Gegenverkehr, Leitplanken und Bäumen – jeder Sturz beschädigt dein Motorrad. Bei 0% Zustand ist es ein Totalschaden.</li>
+          <li>Ab Level 3 errichtet die Polizei <b>Straßensperren</b> – such die Lücke!</li>
           <li>Ab Level 2 ist die <b>Polizei</b> unterwegs. Liegst du am Boden, während sie in der Nähe ist: verhaftet und Strafe zahlen!</li>
           <li>Platz 1–3 bringt Preisgeld. Kauf dir in der Garage schnellere Motorräder.</li>
           <li><b>Online mit Freunden:</b> Einer erstellt einen Raum und teilt den Code oder Link, die anderen treten bei. Jeder fährt mit seinem eigenen Motorrad, freie Plätze fahren KI-Gegner. Online-Rennen ändern deinen Spielstand nicht.</li>

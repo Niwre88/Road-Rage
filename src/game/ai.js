@@ -1,5 +1,5 @@
 // Computer riders: hold a line, dodge traffic, attack whoever is next to them.
-import { findTarget } from './combat.js';
+import { findTarget, findKickTarget } from './combat.js';
 import { LANES } from './traffic.js';
 
 const CENTRIFUGAL = 0.5;
@@ -11,7 +11,7 @@ export function makeBrain(profile, rng) {
     skill: profile.skill, aggression: profile.aggression,
     laneX: ALL_LANES[2 + Math.floor(rng() * 2)] + (rng() - 0.5),
     laneTimer: 2 + rng() * 6,
-    punchDelay: 0, cop: !!profile.cop, grudge: null,
+    punchDelay: 0, kickDelay: 1, cop: !!profile.cop, grudge: null,
   };
 }
 
@@ -54,9 +54,21 @@ export function aiInput(r, race, dt) {
     b.laneX = ALL_LANES[Math.floor(rng() * 4)] * 0.9 + (rng() - 0.5) * 1.2;
   }
   let targetX = b.laneX;
+  // Unarmed riders swerve for a weapon lying ahead; anyone low on nitro takes a can.
+  for (const pk of race.pickups || []) {
+    const ahead = pk.s - r.s;
+    if (pk.takenT > 0 || ahead < 4 || ahead > 45) continue;
+    if ((pk.kind === 'nitro' && r.nitro < 0.5) || (pk.kind !== 'nitro' && !r.weapon)) { targetX = pk.x; break; }
+  }
+  // Police roadblock ahead: aim for the gap and slow down.
+  const block = (race.roadblocks || []).find((bl) => bl.s - r.s > -5 && bl.s - r.s < 170);
+  if (block) {
+    targetX = block.gap;
+    if (block.s - r.s < 90) targetSpeed = Math.min(targetSpeed, top * 0.7);
+  }
   if (laneBlocked(race, r, targetX, 2.2)) {
     let best = targetX, bestCost = Infinity;
-    for (const lx of ALL_LANES) {
+    for (const lx of block ? [...ALL_LANES, block.gap] : ALL_LANES) {
       const cost = (laneBlocked(race, r, lx, 2.2) ? 100 : 0) + Math.abs(lx - r.x) * 0.3 + (lx < 0 ? 0.8 : 0);
       if (cost < bestCost) { bestCost = cost; best = lx; }
     }
@@ -93,6 +105,21 @@ export function aiInput(r, race, dt) {
     }
   }
 
+  // Kick whoever is right next to us, especially close to the rails or oncoming lane.
+  let kick = 0;
+  b.kickDelay -= dt;
+  if (b.kickDelay <= 0 && !b.cop) {
+    for (const side of [-1, 1]) {
+      const t = findKickTarget(r, side, race.riders);
+      const danger = t ? Math.abs(t.x) > race.track.halfWidth - 2 || t.x < -1 : false;
+      if (t && rng() < b.aggression * dt * (danger ? 4 : 1.4)) { kick = side; b.kickDelay = 1.4 + rng() * 2; break; }
+    }
+  }
+  // Nitro on straights when far enough behind the leader or to catch the player.
+  const straight = Math.abs(tmp.curve) < 0.004;
+  const nitro = !b.cop && straight && r.nitro > 0.35 && !r.finished && (b.boosting || rng() < dt * 0.25 * b.skill);
+  b.boosting = nitro && r.nitro > 0.05;
+
   // Steering controller with curve feed-forward.
   const steerRate = Math.max(0.5, (2.6 + r.speed * 0.085) * r.bike.handling * Math.min(1, r.speed / 6));
   track.sample(r.s, tmp);
@@ -105,7 +132,7 @@ export function aiInput(r, race, dt) {
   }
   const throttle = r.speed < targetSpeed ? 1 : 0.1;
   const brake = r.speed > targetSpeed + 4 ? 0.6 : r.finished && r.speed > targetSpeed ? 0.4 : 0;
-  return { throttle, brake, steer, punch };
+  return { throttle, brake, steer, punch, kick, nitro };
 }
 
 function pickVictim(r, race) {

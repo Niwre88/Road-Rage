@@ -15,6 +15,12 @@ export const WEAPON_NAMES = Object.fromEntries(Object.entries(WEAPONS).map(([k, 
 export const WEAPON_ICONS = { club: '🏏', chain: '⛓', bat: '⚾', pipe: '🔧', crowbar: '🪝', baton: '🚔' };
 export const SNATCH_CHANCE = 0.45;
 
+// Kick: short reach, little damage, but shoves the target sideways (into rails, traffic, the ditch).
+export const KICK = { reach: 2.0, damage: [5, 9], push: 6.5, balanceLoss: 0.18, cooldown: 1.0 };
+// Nitro charge earned in fights (0..1 = full tank).
+export const NITRO_GAIN = { hit: 0.16, ko: 0.45, kick: 0.12, pickup: 0.5 };
+const addNitro = (r, v) => { r.nitro = Math.min(1, (r.nitro || 0) + v); };
+
 const weaponOf = (r) => WEAPONS[r.weapon] || WEAPONS.none;
 export const cooldownOf = (r) => weaponOf(r).cooldown;
 
@@ -56,7 +62,39 @@ export function resolvePunch(attacker, side, riders, rng = Math.random) {
     attacker.weapon = target.weapon;
     target.weapon = null;
   }
+  addNitro(attacker, knockedOut ? NITRO_GAIN.ko : NITRO_GAIN.hit);
   return { target, damage, knockedOut, weaponTaken, weapon: attacker.weapon };
+}
+
+export function findKickTarget(attacker, side, riders) {
+  let best = null, bestD = Infinity;
+  for (const t of riders) {
+    if (t === attacker || t.state !== 'ride') continue;
+    const ds = Math.abs(t.s - attacker.s);
+    if (ds >= 2.0) continue;
+    const lat = (t.x - attacker.x) * side;
+    if (lat < 0.4 || lat > KICK.reach) continue;
+    const d = ds + Math.abs(lat - 1.1);
+    if (d < bestD) { bestD = d; best = t; }
+  }
+  return best;
+}
+
+export function resolveKick(attacker, side, riders, rng = Math.random) {
+  const target = findKickTarget(attacker, side, riders);
+  if (!target) return null;
+  const [lo, hi] = KICK.damage;
+  const damage = Math.round(lo + (hi - lo) * rng());
+  target.health = Math.max(0, target.health - damage);
+  target.lastHitT = 0;
+  target.hitFlash = 0.25;
+  target.vx += side * KICK.push;
+  target.wobble = Math.min(1, target.wobble + 0.9);
+  let knockedOut = false;
+  if (target.health <= 0) { knockedOut = true; attacker.knockouts++; crash(target, 'knockout', side); }
+  else if (target.speed > 15 && rng() < KICK.balanceLoss) crash(target, 'kick', side);
+  addNitro(attacker, knockedOut ? NITRO_GAIN.ko : NITRO_GAIN.kick);
+  return { target, damage, knockedOut, weaponTaken: null, weapon: null, kick: true, crashed: target.state === 'crash' };
 }
 
 export function crash(r, cause, side = 0) {
@@ -68,6 +106,8 @@ export function crash(r, cause, side = 0) {
   r.crashSpeed = r.speed;
   r.crashX = r.x;
   r.punchT = 0; r.punchSide = 0; r.punchWind = 0;
+  r.kickT = 0; r.kickSide = 0; r.kickWind = 0;
+  r.boost = false;
 }
 
 export function updateCrash(r, track, dt) {

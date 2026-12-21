@@ -2,8 +2,21 @@
 import { buildTrack } from '../track/track.js';
 import { makeSegments, RIVALS, BIKES } from '../core/data.js';
 import { mulberry32 } from '../core/rng.js';
-import { createRider, stepRider, topSpeedOf, PUNCH_TIME, PUNCH_WINDUP } from './rider.js';
-import { resolvePunch, crash, updateCrash, RIVAL_WEAPONS } from './combat.js';
+import { createRider, stepRider, topSpeedOf, PUNCH_TIME, PUNCH_WINDUP, KICK_TIME, KICK_WINDUP } from './rider.js';
+import { resolvePunch, resolveKick, crash, updateCrash, RIVAL_WEAPONS, NITRO_GAIN } from './combat.js';
+
+// Pickups every few hundred metres near the road edge: a weapon or a nitro can.
+export function planPickups(track, finishS, rng, level = 1) {
+  const out = [];
+  for (let s = 260 + rng() * 200; s < finishS - 220; s += 230 + rng() * 260) {
+    const side = rng() < 0.5 ? -1 : 1;
+    const x = side * (track.halfWidth * (0.45 + rng() * 0.4));
+    const kind = rng() < 0.5 ? 'nitro' : pickWeapon(rng, level);
+    out.push({ i: out.length, s, x, kind, takenT: 0 });
+  }
+  return out;
+}
+const PICKUP_RESPAWN = 25;
 
 // Light weapons early, heavy ones (pipe, crowbar) become common later.
 function pickWeapon(rng, level) {
@@ -71,6 +84,10 @@ export class Race {
     this.net = null;
     this.outbox = [];
     this.hold = false;
+    // weapons and nitro cans by the roadside (their own random stream so the rest of the race stays the same)
+    this.pickups = planPickups(this.track, this.finishS, mulberry32((seed ^ 0x5eed) >>> 0), level);
+    this.roadblocks = [];
+    this.blockTimer = 40 + this.rng() * 30;
   }
 
   // ---------- online races ----------
@@ -118,6 +135,11 @@ export class Race {
     if (st.punchT > 0 && r.punchT <= 0 && st.punchSide) {
       r.punchT = st.punchT; r.punchSide = st.punchSide; r.punchStarted = true; r.punchWind = 0;
     }
+    if (st.kickT > 0 && r.kickT <= 0 && st.kickSide && this.net === 'client') {
+      r.kickT = st.kickT; r.kickSide = st.kickSide; r.kickStarted = true; r.kickWind = 0;
+    }
+    if (st.boost !== undefined) r.boost = !!st.boost;
+    if (st.nitro !== undefined) r.nitro = st.nitro;
   }
 
   // A punch thrown by a remote person (host side): resolved like any other once the wind-up is over.
@@ -145,6 +167,12 @@ export class Race {
       if (r.punchWind > 0) { r.punchWind -= dt; if (r.punchWind <= 0) r.punchReady = true; }
       if (r.punchT === 0) r.punchSide = 0;
     }
+    r.kickReady = false;
+    if (r.kickT > 0) {
+      r.kickT = Math.max(0, r.kickT - dt);
+      if (r.kickWind > 0) { r.kickWind -= dt; if (r.kickWind <= 0) r.kickReady = true; }
+      if (r.kickT === 0) r.kickSide = 0;
+    }
   }
 
   // Positions people drive at: traffic is kept around each of them.
@@ -159,14 +187,17 @@ export class Race {
     const rider = (r) => ({
       id: r.id, s: R(r.s), x: R(r.x), speed: R(r.speed), vx: R(r.vx), lean: R(r.lean), yaw: R(r.yaw),
       state: r.state, crashT: R(r.crashT), crashSide: r.crashSide || 0, crashSpeed: R(r.crashSpeed || 0),
-      punchT: R(r.punchT), punchSide: r.punchSide, weapon: r.weapon, health: Math.round(r.health),
+      punchT: R(r.punchT), punchSide: r.punchSide, kickT: R(r.kickT), kickSide: r.kickSide, boost: r.boost ? 1 : 0, nitro: R(r.nitro),
+      weapon: r.weapon, health: Math.round(r.health),
       finished: r.finished, finishTime: R(r.finishTime), place: r.place, hitFlash: R(r.hitFlash), knockouts: r.knockouts,
     });
     return {
       t: 'snap', time: R(this.time), countdown: R(this.countdown),
       riders: this.riders.map(rider),
       cops: this.police.map(rider),
-      cars: this.traffic ? this.traffic.cars.map((c) => ({ id: c.id, kind: c.kind, color: c.color, s: R(c.s), x: R(c.x), dir: c.dir, speed: R(c.speed), len: c.len, width: c.width })) : [],
+      cars: this.traffic ? this.traffic.cars.map((c) => ({ id: c.id, kind: c.kind, color: c.color, s: R(c.s), x: R(c.x), dir: c.dir, speed: R(c.speed), len: c.len, width: c.width, yaw: c.yaw, parked: c.parked ? 1 : 0, braking: c.braking ? 1 : 0 })) : [],
+      pk: this.pickups.filter((p) => p.takenT > 0).map((p) => p.i),
+      rb: this.roadblocks.map((b) => ({ s: R(b.s), gap: R(b.gap) })),
     };
   }
 
@@ -199,10 +230,18 @@ export class Race {
       this.traffic.cars = m.cars.map((n) => {
         const c = old.get(n.id);
         if (!c) return { ...n, lane: n.x, baseSpeed: n.speed, honkT: 0, brakeT: 0, netS: n.s, netAge: 0 };
-        c.netS = n.s; c.netAge = 0; c.speed = n.speed; c.x = n.x;
+        c.netS = n.s; c.netAge = 0; c.speed = n.speed; c.x = n.x; c.braking = n.braking;
         return c;
       });
     }
+    if (m.pk) {
+      const taken = new Set(m.pk);
+      for (const p of this.pickups) {
+        if (taken.has(p.i)) p.takenT = Math.max(p.takenT, 1);
+        else if (p.takenT > 0 && p.takenT < PICKUP_RESPAWN - 2) p.takenT = 0;   // respawned on the host
+      }
+    }
+    if (m.rb) this.roadblocks = m.rb;
   }
 
   // Client: what the host needs to know about our rider.
@@ -211,6 +250,7 @@ export class Race {
     return {
       t: 'st', s: R(p.s), x: R(p.x), speed: R(p.speed), vx: R(p.vx), lean: R(p.lean), yaw: R(p.yaw),
       state: p.state, crashT: R(p.crashT), crashSide: p.crashSide || 0, crashSpeed: R(p.crashSpeed || 0),
+      kickT: R(p.kickT), kickSide: p.kickSide, boost: p.boost ? 1 : 0, nitro: R(p.nitro),
       health: Math.round(p.health), weapon: p.weapon, bikeDamage: Math.round(p.bikeDamage), knockouts: p.knockouts,
       finished: p.finished, finishTime: R(p.finishTime), place: p.place, hitFlash: R(p.hitFlash),
     };
@@ -223,16 +263,18 @@ export class Race {
     if (b === this.player) {
       b.health = m.ko ? 0 : Math.max(1, b.health - m.dmg);
       b.lastHitT = 0; b.hitFlash = 0.3;
-      b.vx += m.side * 2.6;
-      b.wobble = Math.min(1, b.wobble + 0.6);
+      b.vx += m.side * (m.kick ? 6.5 : 2.6);
+      b.wobble = Math.min(1, b.wobble + (m.kick ? 0.9 : 0.6));
       if (m.ko) crash(b, 'knockout', m.side);
+      else if (m.fall) { crash(b, 'kick', m.side); this.emit('crash', { rider: b, cause: 'kick' }); }
       if (m.taken) b.weapon = null;
     } else b.hitFlash = 0.3;
     if (a === this.player) {
       if (m.ko) a.knockouts++;
       if (m.taken) a.weapon = m.taken;
+      a.nitro = Math.min(1, a.nitro + (m.ko ? NITRO_GAIN.ko : m.kick ? NITRO_GAIN.kick : NITRO_GAIN.hit));
     }
-    this.emit('hit', { attacker: a, target: b, damage: m.dmg, knockedOut: m.ko, weaponTaken: m.taken || null, weapon: m.taken || a.weapon });
+    this.emit('hit', { attacker: a, target: b, damage: m.dmg, knockedOut: m.ko, weaponTaken: m.taken || null, weapon: m.kick ? null : (m.taken || a.weapon), kick: !!m.kick });
   }
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
@@ -299,6 +341,8 @@ export class Race {
         this.stepPuppet(r, dt);
         if (r.punchStarted) { r.punchStarted = false; this.emit('swing', { rider: r, side: r.punchSide }); }
         if (r.punchReady && this.net === 'host') this.resolveHit(r, all);
+        if (r.kickStarted) { r.kickStarted = false; this.emit('kickSwing', { rider: r, side: r.kickSide }); }
+        if (r.kickReady && this.net === 'host') this.resolveKickHit(r, all);
         continue;
       }
       if (r.state === 'crash') {
@@ -313,6 +357,12 @@ export class Race {
           if (this.net === 'client' && r.isPlayer) this.outbox.push({ t: 'punch', side: r.punchSide });
         }
         if (r.punchReady && this.net !== 'client') this.resolveHit(r, all);
+        if (r.kickStarted) {
+          this.emit('kickSwing', { rider: r, side: r.kickSide });
+          if (this.net === 'client' && r.isPlayer) this.outbox.push({ t: 'kick', side: r.kickSide });
+        }
+        if (r.kickReady && this.net !== 'client') this.resolveKickHit(r, all);
+        if (r.state === 'ride') this.collectPickups(r);
         // Guard rails
         const side = r.x > 0 ? 1 : -1;
         const railX = track.halfWidth + RAIL_X;
@@ -337,6 +387,7 @@ export class Race {
       }
     }
 
+    for (const pk of this.pickups) if (pk.takenT > 0) pk.takenT = Math.max(0, pk.takenT - dt);
     this.collideRiders(all);
     if (this.traffic) {
       if (this.net === 'client') this.stepNetCars(dt);
@@ -372,6 +423,37 @@ export class Race {
       this.endRace({ wrecked: true, place: this.riders.length });
       this.emit('wrecked', { rider: p });
     }
+  }
+
+  resolveKickHit(r, all) {
+    const hit = resolveKick(r, r.kickSide, all, this.rng);
+    if (!hit) return;
+    this.emit('hit', { attacker: r, ...hit });
+    if (hit.crashed) this.emit('crash', { rider: hit.target, cause: 'kick' });
+    if (this.net === 'host') {
+      if (hit.target.puppet) hit.target.netLockT = 0.6;
+      this.outbox.push({ t: 'hit', a: r.id, b: hit.target.id, dmg: hit.damage, side: r.kickSide, ko: hit.knockedOut, taken: null, kick: true, fall: hit.crashed && !hit.knockedOut });
+    }
+  }
+
+  collectPickups(r) {
+    for (const pk of this.pickups) {
+      if (pk.takenT > 0 || Math.abs(pk.s - r.s) > 1.8 || Math.abs(pk.x - r.x) > 1.1) continue;
+      if (pk.kind === 'nitro') { if (r.nitro > 0.95) continue; r.nitro = Math.min(1, r.nitro + NITRO_GAIN.pickup); }
+      else { if (r.weapon) continue; r.weapon = pk.kind; }
+      pk.takenT = PICKUP_RESPAWN;
+      this.emit('pickup', { rider: r, kind: pk.kind });
+      if (this.net === 'client' && r.isPlayer) this.outbox.push({ t: 'pick', i: pk.i });
+    }
+  }
+
+  // Host: a client took a pickup.
+  netPick(i) { const pk = this.pickups[i]; if (pk) pk.takenT = PICKUP_RESPAWN; }
+
+  // A kick thrown by a remote person (host side).
+  netKick(r, side) {
+    if (r.state !== 'ride' || r.kickT > 0 || r.punchT > 0) return;
+    r.kickT = KICK_TIME; r.kickWind = KICK_WINDUP; r.kickSide = side; r.kickStarted = true;
   }
 
   resolveHit(r, all) {
@@ -453,10 +535,42 @@ export class Race {
         this.spawnCop(p.s - 90);
       }
     }
+    // From level 3 the police also block the road ahead: parked cars across it with one gap.
+    if (this.level >= 3 && this.traffic && !this.result) {
+      this.blockTimer -= dt;
+      if (this.blockTimer <= 0 && p.state === 'ride' && p.s > 500 && p.s < this.finishS - 900) {
+        this.blockTimer = 55 + this.rng() * 40;
+        this.spawnRoadblock(p.s + 620);
+      }
+    }
+    this.roadblocks = this.roadblocks.filter((b) => b.s > p.s - 200);
     // Cops that fall far behind give up (after a crash for example) and come back later.
     this.police = this.police.filter((c) => c.s > p.s - 260 && c.s < this.finishS);
     const near = this.police.some((c) => Math.abs(c.s - p.s) < 140 && c.state !== 'crash');
     if (near !== this.sirenOn) { this.sirenOn = near; this.emit('siren', { on: near }); }
+  }
+
+  spawnRoadblock(s) {
+    const hw = this.track.halfWidth;
+    const gapW = 3.4;
+    const gap = (this.rng() * 2 - 1) * (hw - 2.6);
+    const CAR_L = 4.4, CAR_W = 1.85;
+    // clear normal traffic around the block
+    this.traffic.cars = this.traffic.cars.filter((c) => c.parked || Math.abs(c.s - s) > 90);
+    // cars side by side, starting right at the gap and going outwards past the road edge
+    const place = (edge, dir) => {
+      for (let x = edge + dir * CAR_L / 2; Math.abs(x - dir * CAR_L / 2) < hw + 1.5; x += dir * (CAR_L + 0.15)) {
+        const k = this.traffic.cars.length;
+        this.traffic.cars.push({
+          id: this.traffic.nextId++, s: s + (k % 2) * 0.6, x, lane: x, dir: 1, kind: 'police', color: 0xf2f4f7,
+          len: CAR_W, width: CAR_L, speed: 0, baseSpeed: 0, honkT: 9, brakeT: 0, parked: true, yaw: (k % 2 ? 1 : -1) * Math.PI / 2,
+        });
+      }
+    };
+    place(gap - gapW / 2, -1);
+    place(gap + gapW / 2, 1);
+    this.roadblocks.push({ s, gap });
+    this.emit('roadblock', { s, gap });
   }
 
   playerTopSpeed() { return topSpeedOf(this.player); }

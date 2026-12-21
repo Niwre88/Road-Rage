@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { createSky, createMountains } from './sky.js';
 import { createTerrainModel, buildRoad } from './road.js';
 import { buildScenery } from './scenery.js';
-import { createBikeModel } from './bikeModel.js';
-import { createCarModel } from './carModel.js';
+import { createBikeModel, weaponGeometries } from './bikeModel.js';
+import { createCarModel, updateCarFx } from './carModel.js';
 import { themeOf } from './themes.js';
 import { createPost } from './post.js';
 import { wind } from './vegetation.js';
@@ -122,7 +122,8 @@ export function createRenderer(canvas, device) {
     // riders
     const bikes = new Map();
     for (const r of race.riders) bikes.set(r, makeBike(r));
-    const nworld = { race, theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(ns), shake: 0 };
+    const pickups = createPickups(ns, race);
+    const nworld = { race, pickups, theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(ns), shake: 0 };
     ns.add(...[...bikes.values()].map((b) => b.root));
     await step(0.84, 'Shader');
     // compile every program up front (in parallel where the driver allows it) so the first seconds don't stutter
@@ -199,8 +200,9 @@ export function createRenderer(canvas, device) {
         seen.add(c.id);
         let m = world.cars.get(c.id);
         if (!m) { m = createCarModel(c.kind, c.color); world.cars.set(c.id, m); scene.add(m); }
-        placeOnTrack(m, track, c.s, c.x, c.dir < 0 ? Math.PI : 0);
+        placeOnTrack(m, track, c.s, c.x, c.yaw ?? (c.dir < 0 ? Math.PI : 0));
         m.visible = Math.abs(c.s - p.s) < VIEW_RANGE + 200;
+        if (m.visible) m.userData.update(dt, c.speed, c.braking || c.brakeT > 0);
       }
       for (const [id, m] of world.cars) if (!seen.has(id)) { scene.remove(m); world.cars.delete(id); }
     }
@@ -251,6 +253,8 @@ export function createRenderer(canvas, device) {
     world.sun.target.position.set(w.x, sy, w.z);
     world.sun.position.set(w.x + world.sky.sunDir.x * 200, sy + world.sky.sunDir.y * 200, w.z + world.sky.sunDir.z * 200);
     world.particles.update(dt, race, track, camera);
+    world.pickups.update(dt, p, track);
+    updateCarFx(performance.now() / 1000);
   }
 
   // dynamic resolution
@@ -278,6 +282,50 @@ export function createRenderer(canvas, device) {
     shake(v) { if (world) world.shake = Math.max(world.shake, v); },
     puff(kind, race, rider) { if (world) world.particles.emit(kind, race.track, rider); },
     dispose() { disposeWorld(); if (post) { post.dispose(); post = null; } },
+  };
+}
+
+// Roadside pickups: a slowly spinning weapon or nitro can over a glowing ring.
+function createPickups(scene, race) {
+  const wg = weaponGeometries();
+  const weaponMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.4, emissive: 0x332200, emissiveIntensity: 0.6 });
+  const canGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.42, 18);
+  const capGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.08, 12).translate(0, 0.25, 0);
+  const canMat = new THREE.MeshStandardMaterial({ color: 0x1e6fff, roughness: 0.25, metalness: 0.6, emissive: 0x0a3a9a, emissiveIntensity: 0.8 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.3, metalness: 0.9 });
+  const ringGeo = new THREE.RingGeometry(0.42, 0.62, 32).rotateX(-Math.PI / 2);
+  const ringMat = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.2), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const ringW = ringMat(0xffb020), ringN = ringMat(0x30a0ff);
+  const w = {}, smp = {};
+  const items = race.pickups.map((pk) => {
+    const g = new THREE.Group();
+    const spin = new THREE.Group();
+    if (pk.kind === 'nitro') { spin.add(new THREE.Mesh(canGeo, canMat), new THREE.Mesh(capGeo, capMat)); spin.position.y = 0.75; }
+    else { const m = new THREE.Mesh(wg[pk.kind], weaponMat); m.rotation.z = 0.5; m.position.y = 0.35; spin.add(m); spin.position.y = 0.95; }
+    spin.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    const ring = new THREE.Mesh(ringGeo, pk.kind === 'nitro' ? ringN : ringW);
+    ring.position.y = 0.04;
+    g.add(spin, ring);
+    race.track.toWorld(pk.s, pk.x, w);
+    race.track.sample(pk.s, smp);
+    g.position.set(w.x, race.track.heightAt(pk.s), w.z);
+    g.rotation.y = -smp.heading;
+    scene.add(g);
+    return { pk, g, spin, ring };
+  });
+  let t = 0;
+  return {
+    update(dt, p) {
+      t += dt;
+      for (const it of items) {
+        const near = Math.abs(it.pk.s - p.s) < 380;
+        it.g.visible = near && it.pk.takenT <= 0;
+        if (!it.g.visible) continue;
+        it.spin.rotation.y = t * 2.2 + it.pk.i;
+        it.spin.position.y += (0.85 + Math.sin(t * 2.5 + it.pk.i) * 0.08 + (it.pk.kind === 'nitro' ? -0.1 : 0.1) - it.spin.position.y) * 0.2;
+        it.ring.scale.setScalar(1 + Math.sin(t * 4 + it.pk.i) * 0.08);
+      }
+    },
   };
 }
 

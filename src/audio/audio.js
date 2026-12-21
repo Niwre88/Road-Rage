@@ -93,6 +93,12 @@ export function createAudio() {
     finish: () => [523, 659, 784, 1046].forEach((f, i) => tone({ freq: f, dur: 0.25, type: 'square', vol: 0.12, delay: i * 0.11 })),
     busted: () => [392, 330, 262].forEach((f, i) => tone({ freq: f, dur: 0.3, type: 'sawtooth', vol: 0.12, delay: i * 0.18 })),
     click: () => tone({ freq: 1400, dur: 0.04, type: 'square', vol: 0.06 }),
+    kick: () => { noiseBurst({ dur: 0.14, freq: 420, vol: 0.8 }); tone({ freq: 75, dur: 0.18, type: 'sine', vol: 0.7, slide: 0.5 }); },
+    kickSwing: () => noiseBurst({ dur: 0.16, freq: 1400, type: 'bandpass', vol: 0.12, q: 1.2, sweep: 0.5 }),
+    pickup: () => [660, 990, 1320].forEach((f, i) => tone({ freq: f, dur: 0.09, type: 'triangle', vol: 0.12, delay: i * 0.05 })),
+    nitro: () => { noiseBurst({ dur: 0.7, freq: 600, type: 'bandpass', vol: 0.4, q: 0.8, sweep: 4 }); tone({ freq: 120, dur: 0.5, type: 'sawtooth', vol: 0.15, slide: 2.2 }); },
+    roadblock: () => [880, 660, 880, 660].forEach((f, i) => tone({ freq: f, dur: 0.12, type: 'square', vol: 0.08, delay: i * 0.13 })),
+    emote: () => tone({ freq: 1200, dur: 0.08, type: 'sine', vol: 0.12, slide: 1.4 }),
     cash: () => [1318, 1760].forEach((f, i) => tone({ freq: f, dur: 0.12, type: 'square', vol: 0.08, delay: i * 0.07 })),
   };
 

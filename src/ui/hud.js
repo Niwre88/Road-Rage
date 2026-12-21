@@ -16,6 +16,7 @@ export function createHud(root, device) {
     <div class="hud-bars hud-bars-left">
       <div class="bar"><label>DU</label><i class="hp"></i></div>
       <div class="bar"><label>BIKE</label><i class="dmg"></i></div>
+      <div class="bar nitro"><label>NITRO</label><i class="nos"></i></div>
     </div>
     <div class="hud-bars hud-bars-right">
       <div class="bar rival"><label class="rival-name">–</label><i class="rhp"></i></div>
@@ -24,6 +25,7 @@ export function createHud(root, device) {
   const $ = (s) => el.querySelector(s);
   const placeB = $('.hud-place b'), placeN = $('.hud-place span'), time = $('.hud-time'), dist = $('.hud-dist');
   const trackEl = $('.hud-track'), msg = $('.hud-msg'), cop = $('.hud-cop'), weapon = $('.hud-weapon');
+  const nos = $('.nos'), nosBar = $('.bar.nitro');
   const hp = $('.hp'), dmg = $('.dmg'), rhp = $('.rhp'), rname = $('.rival-name'), rivalBar = $('.bar.rival');
   const canvas = $('.hud-gauges');
   const ctx = canvas.getContext('2d');
@@ -141,6 +143,9 @@ export function createHud(root, device) {
       const bikeHealth = Math.max(0, 100 - p.bikeDamage);
       dmg.style.width = bikeHealth + '%';
       dmg.classList.toggle('low', bikeHealth < 30);
+      nos.style.width = Math.round((p.nitro || 0) * 100) + '%';
+      nosBar.classList.toggle('boost', !!p.boost);
+      nosBar.classList.toggle('full', (p.nitro || 0) > 0.98);
       // nearest rival
       let best = null, bd = 25;
       for (const r of [...race.riders, ...race.police]) {

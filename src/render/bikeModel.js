@@ -284,7 +284,7 @@ const WEAPON_GEOS = {
   baton: () => mergeGeometries([col(tube([0, 0.06, 0], [0, -0.55, 0], 0.017, 0.017, 10), 0x111111), col(tube([0, -0.08, 0], [0, -0.08, -0.12], 0.014, 0.014, 8), 0x111111)]),
 };
 let weaponGeoCache = null;
-function weaponGeometries() {
+export function weaponGeometries() {
   if (!weaponGeoCache) {
     weaponGeoCache = {};
     for (const [k, fn] of Object.entries(WEAPON_GEOS)) { const g = fn(); g.userData.shared = true; weaponGeoCache[k] = g; }
@@ -355,6 +355,20 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   rear.position.set(0, WHEEL_R, REAR_Z);
   bike.add(front, rear);
   lean.add(bike);
+
+  // nitro flame out of the silencer (additive, only visible while boosting)
+  const flameDir = new THREE.Vector3(0.05, 0.52, 0.85).normalize();
+  const flameQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), flameDir);
+  const flame = new THREE.Group();
+  for (const [rad, len, c] of [[0.065, 0.62, [0.35, 0.65, 3.2]], [0.035, 0.38, [2.6, 2.8, 3.4]]]) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(rad, len, 12, 1, true).translate(0, len / 2, 0),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+    flame.add(m);
+  }
+  flame.quaternion.copy(flameQ);
+  flame.position.set(0.19, 0.71, 0.91);
+  flame.visible = false;
+  bike.add(flame);
 
   let copLights = null;
   if (isCop) {
@@ -576,6 +590,16 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
       const out = s === inside ? ah : 0;
       legs[s].rotation.set(-out * 0.08, -s * out * 0.6, -s * out * 0.12);
     }
+    // kick: pull the knee up, then stamp the boot out sideways
+    if (r.kickT > 0 && r.kickSide) {
+      const s = r.kickSide, p = 1 - r.kickT / 0.46;
+      let lift, out;
+      if (p < 0.35) { const w = Math.sin((p / 0.35) * Math.PI / 2); lift = w * 0.7; out = w * 0.35; }
+      else if (p < 0.6) { const w = Math.sin(((p - 0.35) / 0.25) * Math.PI / 2); lift = 0.7 - w * 0.55; out = 0.35 + w * 1.05; }
+      else { const w = (p - 0.6) / 0.4, e2 = w * w * (3 - 2 * w); lift = 0.15 * (1 - e2); out = 1.4 * (1 - e2); }
+      legs[s].rotation.set(-lift, 0, s * out);
+      chestZ += -s * out * 0.12;
+    }
 
     // arms: riding pose, punch = wind up, strike, recover; the chest twists into the swing
     for (const side of [-1, 1]) {
@@ -617,6 +641,12 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     state.headYaw = smooth(state.headYaw, Math.max(-1.2, Math.min(1.2, yaw)), 7, dt);
     head.rotation.set(-tuck * 0.15 + braking * 0.1 - chestX * 0.6, state.headYaw - chestY, -chestZ * 0.5 + hang * 0.1, 'YXZ');
 
+    // nitro flame flicker
+    flame.visible = !!r.boost;
+    if (r.boost) {
+      const f = 0.75 + Math.random() * 0.5;
+      flame.scale.set(1 + Math.random() * 0.2, f, 1 + Math.random() * 0.2);
+    }
     rider.visible = !cockpit;
     if (copLights) {
       const on = Math.floor(state.t * 6) % 2;
@@ -628,6 +658,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     rg.body.dispose(); rg.hips.dispose(); rg.head.dispose(); rg.legs[-1].dispose(); rg.legs[1].dispose();
     for (const s of [-1, 1]) arms[s].shoulder.traverse((o) => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });
     paint.dispose();
+    flame.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
     if (copLights) copLights.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
   }
   return { root, update, dispose, rider, bike };

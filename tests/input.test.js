@@ -7,7 +7,7 @@ describe('input helpers', () => {
       { throttle: 0.2, brake: 0, steer: -0.3, punch: 0 },
       { throttle: 1, brake: 0.5, steer: 0.8, punch: -1 },
     ]);
-    expect(r).toEqual({ throttle: 1, brake: 0.5, steer: 0.8, punch: -1 });
+    expect(r).toEqual({ throttle: 1, brake: 0.5, steer: 0.8, punch: -1, kick: 0, nitro: false });
   });
   it('auto-gas applies full throttle unless braking', () => {
     expect(combineInputs([{ throttle: 0, brake: 0, steer: 0, punch: 0 }], { autoGas: true }).throttle).toBe(1);

@@ -12,15 +12,17 @@ export function padSteer(x, rect) {
 }
 
 export function combineInputs(sources, { autoGas = false } = {}) {
-  let throttle = 0, brake = 0, steer = 0, punch = 0;
+  let throttle = 0, brake = 0, steer = 0, punch = 0, kick = 0, nitro = false;
   for (const s of sources) {
     throttle = Math.max(throttle, s.throttle || 0);
     brake = Math.max(brake, s.brake || 0);
     if (Math.abs(s.steer || 0) > Math.abs(steer)) steer = s.steer;
     if (s.punch) punch = s.punch;
+    if (s.kick) kick = s.kick;
+    if (s.nitro) nitro = true;
   }
   if (autoGas) throttle = brake > 0.05 ? 0 : 1;
-  return { throttle, brake, steer, punch };
+  return { throttle, brake, steer, punch, kick, nitro };
 }
 
 export function createInput(device, root, getSettings) {
@@ -32,10 +34,10 @@ export function createInput(device, root, getSettings) {
   const actions = [];
   let enabled = false;
 
-  const ACTION_KEYS = { KeyC: 'camera', KeyP: 'pause', Escape: 'pause', KeyM: 'mute' };
+  const ACTION_KEYS = { KeyC: 'camera', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyT: 'emote1', KeyG: 'emote2', KeyB: 'emote3', KeyH: 'emote4' };
   window.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;   // typing a name or room code
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft'].includes(e.code)) e.preventDefault();
     if (!e.repeat && ACTION_KEYS[e.code]) actions.push(ACTION_KEYS[e.code]);
     keys.add(e.code);
   });
@@ -47,7 +49,12 @@ export function createInput(device, root, getSettings) {
   ui.className = 'touch-ui';
   ui.innerHTML = `
     <div class="tc-steer" data-c="steer"><div class="tc-steer-track"><span>◀</span><span>▶</span></div><div class="tc-knob"></div></div>
+    <button class="tc-btn tc-nitro" data-c="nitro"><span class="tc-nitro-fill"></span>⚡<small>Nitro</small></button>
     <div class="tc-right">
+      <div class="tc-row tc-kicks">
+        <button class="tc-btn tc-kick" data-c="kickL">🦵<small>Tritt L</small></button>
+        <button class="tc-btn tc-kick" data-c="kickR">🦵<small>Tritt R</small></button>
+      </div>
       <div class="tc-row">
         <button class="tc-btn tc-punch" data-c="punchL">👊<small>links</small></button>
         <button class="tc-btn tc-punch" data-c="punchR">👊<small>rechts</small></button>
@@ -61,7 +68,8 @@ export function createInput(device, root, getSettings) {
   const steerEl = ui.querySelector('.tc-steer');
   const knob = ui.querySelector('.tc-knob');
   const held = new Map(); // pointerId -> control
-  const pressed = { punchL: 0, punchR: 0, brake: 0, gas: 0 };
+  const pressed = { punchL: 0, punchR: 0, kickL: 0, kickR: 0, nitro: 0, brake: 0, gas: 0 };
+  const nitroFill = ui.querySelector('.tc-nitro-fill');
 
   function onDown(e) {
     const el = e.target.closest('[data-c]');
@@ -72,7 +80,7 @@ export function createInput(device, root, getSettings) {
     try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     if (c === 'steer') moveSteer(e);
     else { pressed[c]++; el.classList.add('down'); }
-    if (navigator.vibrate && (c === 'punchL' || c === 'punchR')) navigator.vibrate(12);
+    if (c !== 'gas' && c !== 'brake') buzz(c === 'nitro' ? 25 : 12);
   }
   function moveSteer(e) {
     const rect = steerEl.getBoundingClientRect();
@@ -119,9 +127,19 @@ export function createInput(device, root, getSettings) {
     } catch { return false; }
   }
 
-  let lastPadButtons = [];
+  let lastPadButtons = [], padSeen = false;
+  // Haptics: phones vibrate, gamepads rumble where the browser supports it.
+  function buzz(ms, strength = 0.6) {
+    if (getSettings().vibration === false) return;
+    if (navigator.vibrate && device.touch) navigator.vibrate(ms);
+    const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const gp of gps) {
+      const act = gp && gp.vibrationActuator;
+      if (act && act.playEffect) act.playEffect('dual-rumble', { duration: ms * 2, strongMagnitude: strength, weakMagnitude: strength * 0.6 }).catch(() => {});
+    }
+  }
   function readGamepad() {
-    pad.throttle = pad.brake = pad.steer = 0; pad.punch = 0;
+    pad.throttle = pad.brake = pad.steer = 0; pad.punch = 0; pad.kick = 0; pad.nitro = false;
     const gps = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const gp of gps) {
       if (!gp) continue;
@@ -130,11 +148,15 @@ export function createInput(device, root, getSettings) {
       pad.steer = Math.abs(ax) > 0.15 ? ax : (b(15) - b(14));
       pad.throttle = Math.max(b(7), b(0), b(12));
       pad.brake = Math.max(b(6), b(13));
-      if (b(2) || b(4)) pad.punch = -1;
-      if (b(1) || b(5)) pad.punch = 1;
+      if (b(2)) pad.punch = -1;
+      if (b(1)) pad.punch = 1;
+      if (b(4)) pad.kick = -1;
+      if (b(5)) pad.kick = 1;
+      pad.nitro = b(3) > 0.5 || b(10) > 0.5 || b(11) > 0.5;
       const now = gp.buttons.map((x) => x.pressed);
       if (now[9] && !lastPadButtons[9]) actions.push('pause');
-      if (now[3] && !lastPadButtons[3]) actions.push('camera');
+      if (now[8] && !lastPadButtons[8]) actions.push('camera');
+      padSeen = true;
       lastPadButtons = now;
       break;
     }
@@ -146,9 +168,13 @@ export function createInput(device, root, getSettings) {
     kb.throttle = keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0;
     kb.brake = keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0;
     kb.punch = keys.has('KeyA') || keys.has('KeyQ') ? -1 : keys.has('KeyD') || keys.has('KeyE') ? 1 : 0;
+    kb.kick = keys.has('KeyZ') || keys.has('KeyY') ? -1 : keys.has('KeyX') ? 1 : 0;
+    kb.nitro = keys.has('Space') || keys.has('ShiftLeft') || keys.has('KeyN');
     touch.throttle = pressed.gas ? 1 : 0;
     touch.brake = pressed.brake ? 1 : 0;
     touch.punch = pressed.punchL ? -1 : pressed.punchR ? 1 : 0;
+    touch.kick = pressed.kickL ? -1 : pressed.kickR ? 1 : 0;
+    touch.nitro = pressed.nitro > 0;
     readGamepad();
     const sources = [kb, touch, pad];
     if (tilt.enabled) sources.push({ steer: tilt.steer });
@@ -159,9 +185,13 @@ export function createInput(device, root, getSettings) {
   return {
     state,
     actions: () => actions.splice(0),
-    setEnabled(v) { enabled = v; ui.classList.toggle('active', v && device.touch); if (!v) { held.clear(); for (const k in pressed) pressed[k] = 0; touch.steer = 0; knob.style.transform = ''; } },
+    setEnabled(v) { enabled = v; ui.classList.toggle('active', v && device.touch && !padSeen); if (!v) { held.clear(); for (const k in pressed) pressed[k] = 0; touch.steer = 0; knob.style.transform = ''; } },
     enableTilt,
     recalibrate() { tilt.zero = null; },
     setLayout(name) { ui.dataset.layout = name; },
+    buzz,
+    setNitro(v, on) { nitroFill.style.transform = `scaleY(${v})`; ui.classList.toggle('boosting', !!on); },
+    // a connected gamepad hides the touch buttons on phones/tablets
+    get padActive() { return padSeen; },
   };
 }

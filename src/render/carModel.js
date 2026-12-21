@@ -85,32 +85,55 @@ function trims(L, W, lightY, { truckFront = false } = {}) {
   misc.push(col(rbox(W * 0.96, 0.18, 0.14, 0.05, 0, 0.36, -h + 0.04), PLASTIC), col(rbox(W * 0.96, 0.18, 0.14, 0.05, 0, 0.38, h - 0.04), PLASTIC));
   if (!truckFront) misc.push(col(rbox(W * 0.42, 0.12, 0.03, 0.02, 0, lightY - 0.03, -h - 0.005), 0x111111));
   misc.push(col(rbox(0.36, 0.09, 0.02, 0.01, 0, 0.5, h + 0.03), 0xf0f0e8));
+  const tails = [];
   for (const sx of [-1, 1]) {
     lights.push(col(rbox(0.3, 0.09, 0.04, 0.025, sx * (w - 0.24), lightY, -h - 0.0), 0xfff4dc));
-    lights.push(col(rbox(0.28, 0.1, 0.04, 0.025, sx * (w - 0.22), lightY + 0.02, h + 0.0), 0xff1608));
+    tails.push(col(rbox(0.28, 0.1, 0.04, 0.025, sx * (w - 0.22), lightY + 0.02, h + 0.0), 0xff1608));
   }
-  return { misc: mergeGeometries(misc), lights: mergeGeometries(lights) };
+  return { misc: mergeGeometries(misc), lights: mergeGeometries(lights), tails: mergeGeometries(tails) };
+}
+
+const wheelCache = new Map();
+function wheelGeo(r, w, sx) {
+  const key = r + ':' + w + ':' + sx;
+  if (!wheelCache.has(key)) { const g = wheel(r, w, 0, 0, 0, sx); g.userData.shared = true; wheelCache.set(key, g); }
+  return wheelCache.get(key);
 }
 
 const shapeCache = new Map();
 function build(kind, color) {
   const key = kind + ':' + color;
   if (shapeCache.has(key)) return shapeCache.get(key);
-  let body, wheels, extra = null, t;
-  if (kind === 'car' || kind === 'hatch') {
-    const car = kind === 'car';
+  let body, extra = null, t = null;
+  const wheelList = [];
+  // one wheel geometry per side, placed by the model so it can spin
+  const W_ = (r, w, x, y, z, sx) => { wheelList.push({ r, w, x, y, z, sx }); };
+  if (kind === 'car' || kind === 'hatch' || kind === 'police') {
+    const car = kind !== 'hatch';
     const L = car ? 4.4 : 3.9, W = car ? 1.82 : 1.74, r = 0.32;
     const wz = car ? [-1.38, 1.38] : [-1.22, 1.2];
     body = carShape({ L, W, belt: 0.92, roof: car ? 1.42 : 1.46, hoodZ: car ? -0.95 : -0.7, roofZ0: car ? -0.3 : -0.05, roofZ1: car ? 0.75 : 1.4, tailZ: car ? 1.42 : 1.9, wheelR: r, wheelZ: wz, color, hatch: !car });
-    wheels = mergeGeometries(wz.flatMap((z) => [-1, 1].map((sx) => wheel(r, 0.22, sx * (W / 2 - 0.11), r, z, sx))));
-    t = trims(L, W, 0.72);
+    if (kind === 'police') {
+      // blue band along the doors, light bar on the roof
+      const c = body.attributes.color, p = body.attributes.position, blue = new THREE.Color(0x1d3c8f), white = new THREE.Color(color);
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i), x = p.getX(i);
+        const isPaint = Math.abs(c.getX(i) - white.r) < 0.02 && Math.abs(c.getY(i) - white.g) < 0.02;
+        if (isPaint && Math.abs(x) > W / 2 - 0.14 && y > 0.6 && y < 0.8) c.setXYZ(i, blue.r, blue.g, blue.b);
+      }
+      extra = col(rbox(1.1, 0.1, 0.26, 0.03, 0, 1.47, 0.1), 0x222326);
+      t = trims(L, W, 0.72);
+      t.bar = [col(rbox(0.5, 0.09, 0.22, 0.03, -0.27, 1.55, 0.1), 0x2050ff), col(rbox(0.5, 0.09, 0.22, 0.03, 0.27, 1.55, 0.1), 0xff2030)];
+    }
+    wz.forEach((z) => [-1, 1].forEach((sx) => W_(r, 0.22, sx * (W / 2 - 0.11), r, z, sx)));
+    if (!t) t = trims(L, W, 0.72);
   } else if (kind === 'pickup') {
     const L = 5.4, W = 1.98, r = 0.38;
     const wz = [-1.7, 1.55];
     // cab-only greenhouse, open bed at the back
     body = carShape({ L, W, belt: 1.12, roof: 1.78, hoodZ: -1.1, roofZ0: -0.55, roofZ1: 0.25, tailZ: 0.38, wheelR: r, wheelZ: wz, color, hatch: false });
     extra = mergeGeometries([col(rbox(W - 0.18, 0.06, 2.0, 0.02, 0, 1.05, 1.55), 0x1c1c1e), col(rbox(0.06, 0.4, 0.06, 0.02, 0, 1.3, 0.43), TRIM)]);
-    wheels = mergeGeometries(wz.flatMap((z) => [-1, 1].map((sx) => wheel(r, 0.26, sx * (W / 2 - 0.12), r, z, sx))));
+    wz.forEach((z) => [-1, 1].forEach((sx) => W_(r, 0.26, sx * (W / 2 - 0.12), r, z, sx)));
     t = trims(L, W, 0.86);
   } else if (kind === 'van') {
     const L = 5.2, W = 2.0, r = 0.36, h = L / 2;
@@ -130,7 +153,7 @@ function build(kind, color) {
     });
     const arches = wz.flatMap((z) => [-1, 1].map((sx) => col(new THREE.CircleGeometry(r + 0.07, 20, 0, Math.PI).rotateY(sx * Math.PI / 2).translate(sx * 1.005, r + 0.02, z), 0x0a0a0a)));
     body = mergeGeometries([lower, ...arches]);
-    wheels = mergeGeometries(wz.flatMap((z) => [-1, 1].map((sx) => wheel(r, 0.24, sx * (W / 2 - 0.12), r, z, sx))));
+    wz.forEach((z) => [-1, 1].forEach((sx) => W_(r, 0.24, sx * (W / 2 - 0.12), r, z, sx)));
     t = trims(L, W, 0.85);
   } else {
     // truck: cab + box trailer
@@ -149,35 +172,68 @@ function build(kind, color) {
     const trailer = colorBy(new RoundedBoxGeometry(W, 2.9, L - 2.5, 2, 0.05).translate(0, 2.25, 1.2), (x, y) => (y < 0.9 ? TRIM : 0xe9e9e4));
     const chassis = col(new THREE.BoxGeometry(W - 0.2, 0.3, L).translate(0, 0.62, 0), 0x222222);
     body = mergeGeometries([cab, trailer, chassis]);
-    wheels = mergeGeometries(wz.flatMap((z) => [-1, 1].map((sx) => wheel(r, 0.32, sx * (W / 2 - 0.16), r, z, sx))));
+    wz.forEach((z) => [-1, 1].forEach((sx) => W_(r, 0.32, sx * (W / 2 - 0.16), r, z, sx)));
     t = trims(L, W, 0.95, { truckFront: true });
   }
-  const misc = mergeGeometries([t.misc, wheels, ...(extra ? [extra] : [])]);
-  const res = { body, misc, light: t.lights };
-  for (const g of Object.values(res)) g.userData.shared = true;
+  const misc = mergeGeometries([t.misc, ...(extra ? [extra] : [])]);
+  const res = { body, misc, light: t.lights, tail: t.tails, wheels: wheelList.map((w) => ({ ...w, geo: wheelGeo(w.r, w.w, w.sx) })), bar: t.bar || null };
+  for (const g of [body, misc, t.lights, t.tails, ...(t.bar || [])]) g.userData.shared = true;
   shapeCache.set(key, res);
   return res;
 }
 
-let paintMat = null, miscMat = null, glowMat = null;
+let mats = null;
 function materials() {
-  if (!paintMat) {
-    paintMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 });
-    miscMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.5, side: THREE.DoubleSide });
-    glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2, 2, 2) });
-    for (const m of [paintMat, miscMat, glowMat]) m.userData.shared = true;
+  if (!mats) {
+    mats = {
+      paint: new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 }),
+      misc: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.5, side: THREE.DoubleSide }),
+      wheel: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.4, roughness: 0.55 }),
+      glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2, 2, 2) }),
+      tail: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(0.9, 0.9, 0.9) }),
+      brake: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(4.5, 4.5, 4.5) }),
+      barA: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(4, 4, 4) }),
+      barB: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(0.25, 0.25, 0.25) }),
+    };
+    for (const m of Object.values(mats)) m.userData.shared = true;
   }
-  return { paintMat, miscMat, glowMat };
+  return mats;
 }
+
+// Police light bars blink in sync everywhere.
+export function updateCarFx(time) {
+  const m = materials();
+  const on = Math.floor(time * 5) % 2 === 0;
+  m.barA.color.setScalar(on ? 4 : 0.25);
+  m.barB.color.setScalar(on ? 0.25 : 4);
+}
+
+export function carMaterials() { return materials(); }
 
 export function createCarModel(kind, color) {
   const g = build(kind, color);
-  const { paintMat: pm, miscMat: mm, glowMat: gm } = materials();
+  const M = materials();
   const root = new THREE.Group();
-  const bodyM = new THREE.Mesh(g.body, pm);
-  const miscM = new THREE.Mesh(g.misc, mm);
-  const lightM = new THREE.Mesh(g.light, gm);
+  const bodyM = new THREE.Mesh(g.body, M.paint);
+  const miscM = new THREE.Mesh(g.misc, M.misc);
+  const lightM = new THREE.Mesh(g.light, M.glow);
+  const tailM = new THREE.Mesh(g.tail, M.tail);
   bodyM.castShadow = miscM.castShadow = true;
-  root.add(bodyM, miscM, lightM);
+  root.add(bodyM, miscM, lightM, tailM);
+  const wheels = g.wheels.map((w) => {
+    const m = new THREE.Mesh(w.geo, M.wheel);
+    m.position.set(w.x, w.y, w.z);
+    m.castShadow = true;
+    root.add(m);
+    return { m, r: w.r };
+  });
+  if (g.bar) root.add(new THREE.Mesh(g.bar[0], M.barA), new THREE.Mesh(g.bar[1], M.barB));
+  let roll = 0;
+  root.userData.lights = { head: lightM, tail: tailM };
+  root.userData.update = (dt, speed, braking) => {
+    roll -= (speed * dt) / wheels[0].r;
+    for (const w of wheels) w.m.rotation.x = roll;
+    tailM.material = braking ? M.brake : M.tail;
+  };
   return root;
 }

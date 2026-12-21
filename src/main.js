@@ -123,7 +123,7 @@ function ensureRendererQuality() {
 }
 
 // If the device can't hold ~25 fps even at the lowest render scale, step the 'auto' quality down for the next race.
-let slowT = 0;
+let slowT = 0, wasBoost = false;
 function watchPerf(dt) {
   const { frameAvg, resScale } = gfx.perf;
   if (frameAvg > 38 && resScale <= 0.56) slowT += dt; else slowT = Math.max(0, slowT - dt * 0.5);
@@ -321,6 +321,8 @@ function hostMessage(id, m) {
   const r = race && race.online && net.inRace ? race.byId(id) : null;
   if (m.t === 'st' && r && r.puppet && okNum(m, 's', 'x', 'speed')) race.netUpdate(r, m);
   else if (m.t === 'punch' && r && r.puppet) race.netPunch(r, m.side > 0 ? 1 : -1);
+  else if (m.t === 'kick' && r && r.puppet) race.netKick(r, m.side > 0 ? 1 : -1);
+  else if (m.t === 'pick' && race && race.online && Number.isInteger(m.i)) race.netPick(m.i);
   else if (m.t === 'ready') { net.ready.add(id); maybeGo(); }
 }
 function clientMessage(m) {
@@ -521,24 +523,34 @@ function handleEvents() {
       case 'count': if (e.n > 0) { hud.message(String(e.n), 'big count', 0.9); audio.sfx('count'); } break;
       case 'go': hud.message('LOS!', 'big go', 1.0); audio.sfx('go'); input.setEnabled(true); break;
       case 'swing': if (near(e.rider)) audio.sfx('swing'); break;
+      case 'kickSwing': if (near(e.rider)) audio.sfx('kickSwing'); break;
       case 'hit':
         if (near(e.target)) {
-          audio.sfx(e.weapon ? 'hitHeavy' : 'hit');
+          audio.sfx(e.kick ? 'kick' : e.weapon ? 'hitHeavy' : 'hit');
           gfx.puff('hit', race, e.target);
         }
-        if (e.target === p) { gfx.shake(WEAPONS[e.weapon]?.heavy ? 1.0 : 0.7); hud.el.classList.add('hurt'); setTimeout(() => hud.el.classList.remove('hurt'), 180); if (navigator.vibrate) navigator.vibrate(40); }
+        if (e.target === p) { gfx.shake(e.kick ? 0.9 : WEAPONS[e.weapon]?.heavy ? 1.0 : 0.7); hud.el.classList.add('hurt'); setTimeout(() => hud.el.classList.remove('hurt'), 180); input.buzz(40, 0.8); }
+        if (e.attacker === p) input.buzz(18, 0.4);
+        if (e.attacker === p && e.kick && !e.knockedOut && e.target.state === 'crash') hud.message(`Abgedrängt! ${e.target.name}`, 'ko', 1.3);
         if (e.attacker === p && e.knockedOut) { hud.message(`K.O.! ${e.target.name}`, 'ko', 1.4); audio.sfx('knockout'); }
         if (e.attacker === p && e.weaponTaken) setTimeout(() => hud.message(`${WEAPON_ICONS[e.weaponTaken] || ''} ${WEAPON_NAMES[e.weaponTaken]} erbeutet!`, 'loot', 1.6), e.knockedOut ? 700 : 0);
         if (e.target === p && e.weaponTaken) hud.message(`${WEAPON_NAMES[e.weaponTaken]} verloren!`, 'bad', 1.4);
         break;
       case 'crash':
         if (near(e.rider)) { audio.sfx('crash'); gfx.puff('crash', race, e.rider); }
-        if (e.rider === p) { gfx.shake(1.2); if (!race.result) hud.message('STURZ!', 'bad', 1.4); if (navigator.vibrate) navigator.vibrate([60, 40, 80]); }
+        if (e.rider === p) { gfx.shake(1.2); if (!race.result) hud.message('STURZ!', 'bad', 1.4); input.buzz(160, 1); }
         break;
       case 'remount': if (!race.result) hud.message('Weiter geht’s!', '', 0.9); break;
       case 'horn': audio.sfx('horn'); break;
       case 'siren': audio.siren(e.on && mode === 'race'); break;
       case 'cop': hud.message('🚨 Polizei!', 'bad', 1.6); break;
+      case 'roadblock': if (e.s - p.s < 900) { hud.message('🚧 Straßensperre voraus!', 'bad', 2); audio.sfx('roadblock'); } break;
+      case 'pickup':
+        if (e.rider === p) {
+          audio.sfx('pickup'); input.buzz(20, 0.4);
+          hud.message(e.kind === 'nitro' ? '⚡ Nitro!' : `${WEAPON_ICONS[e.kind] || ''} ${WEAPON_NAMES[e.kind]}!`, 'loot', 1.2);
+        }
+        break;
       case 'scrape': if (throttle.scrape <= 0) { audio.sfx('scrape'); gfx.puff('spark', race, e.rider); throttle.scrape = 0.15; } break;
       case 'bump': if (throttle.bump <= 0) { audio.sfx('bump'); throttle.bump = 0.25; } break;
       case 'finish': if (e.rider === p) { hud.message(`ZIEL! Platz ${e.place}`, e.place <= 3 ? 'go big' : 'big', 3); audio.sfx('finish'); } break;
@@ -594,6 +606,10 @@ function frame(now) {
     } else {
       handleEvents();
       hud.update(race, dt);
+      const pl = race.player;
+      if (pl.boost && !wasBoost) { audio.sfx('nitro'); gfx.shake(0.4); input.buzz(30, 0.5); }
+      wasBoost = pl.boost;
+      input.setNitro(pl.nitro || 0, pl.boost);
       audio.update(race, dt);
       if (resultTimer > 0) { resultTimer -= dt; if (resultTimer <= 0) showResults(); }
     }
