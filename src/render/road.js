@@ -62,6 +62,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
   });
   if (theme.wet) wetRoad(roadMat, theme.wet, theme.night);
   const vergeMat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normalMap, roughness: 0.95, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  if (theme.snow) { snowCover(roadMat, 'road'); snowCover(vergeMat, 'verge'); }
   const terrainMat = terrainMaterial(grass, dirt, rock, quality);
   const hw = track.halfWidth;
   const n = track.count;
@@ -233,6 +234,37 @@ function terrainMaterial(grass, dirt, rock, quality) {
   };
   m.customProgramCacheKey = () => 'terrain-splat';
   return m;
+}
+
+// Snow pass: ploughed snow along the road edges, packed snow between the wheel tracks,
+// and the verges mostly white. Patchy, from world-space noise.
+function snowCover(m, kind) {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSnowPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vSnowPos;
+        float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float sNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(sHash(i), sHash(i + vec2(1, 0)), u.x), mix(sHash(i + vec2(0, 1)), sHash(i + vec2(1, 1)), u.x), u.y);
+        }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float sn = sNoise(vSnowPos.xz * 0.35) * 0.55 + sNoise(vSnowPos.xz * 1.7 + 3.0) * 0.3 + sNoise(vSnowPos.xz * 6.0) * 0.15;
+        ${kind === 'road' ? `
+        float u = vMapUv.x;
+        float edge = max(smoothstep(0.1, 0.0, u), smoothstep(0.9, 1.0, u));
+        float mid = 1.0 - smoothstep(0.0, 0.07, abs(u - 0.5));
+        float between = 1.0 - smoothstep(0.0, 0.05, abs(abs(u - 0.5) - 0.25));
+        float cover = clamp(edge * smoothstep(0.25, 0.55, sn + edge * 0.3) + (mid * 0.35 + between * 0.45) * smoothstep(0.45, 0.75, sn), 0.0, 1.0);` : `
+        float cover = smoothstep(0.3, 0.6, sn) * 0.92;`}
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98), cover);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.75, cover);`);
+  };
+  m.customProgramCacheKey = () => 'snow-' + kind;
 }
 
 // Rain: darker, glossy asphalt with standing puddles (mirror-like patches) and a faint sheen of running water.

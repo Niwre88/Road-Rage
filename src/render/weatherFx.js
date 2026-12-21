@@ -296,11 +296,11 @@ const discGeo = {
 discGeo.front.userData.shared = discGeo.back.userData.shared = true;
 
 // Head/tail light glows + a light cone on the road for a vehicle (bike or car). Returns the added objects.
-export function addVehicleGlows(root, { head = [], tail = [], beam = null, headSize = 0.9, tailSize = 0.55 }) {
+export function addVehicleGlows(root, { head = [], tail = [], beam = null, headSize = 0.9, tailSize = 0.55, headStrength = 2.2 }) {
   // lights are discs facing their direction (a headlight is not visible from behind and vice versa)
   const objs = [];
   for (const [x, y, z] of head) {
-    const sp = new THREE.Mesh(discGeo.front, glowMaterial(0xfff1d8, 2.2, 'disc'));
+    const sp = new THREE.Mesh(discGeo.front, glowMaterial(0xfff1d8, headStrength, 'disc'));
     sp.position.set(x, y, z); sp.scale.setScalar(headSize);
     root.add(sp); objs.push(sp);
   }

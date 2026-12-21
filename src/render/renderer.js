@@ -379,7 +379,7 @@ export function createRenderer(canvas, device) {
     const hb = head.geometry.boundingBox, tb = tail.geometry.boundingBox;
     const hy = (hb.min.y + hb.max.y) / 2, ty = (tb.min.y + tb.max.y) / 2;
     const hx = hb.max.x - 0.14, tx = tb.max.x - 0.13;
-    addVehicleGlows(m, { head: [[-hx, hy, hb.min.z - 0.05], [hx, hy, hb.min.z - 0.05]], headSize: 1.1, beam: [hb.min.z, 26, 9, 0.45] });
+    addVehicleGlows(m, { head: [[-hx, hy, hb.min.z - 0.05], [hx, hy, hb.min.z - 0.05]], headSize: 0.7, headStrength: 1.6, beam: [hb.min.z, 26, 9, 0.45] });
     const tg = addVehicleGlows(m, { tail: [[-tx, ty, tb.max.z + 0.05], [tx, ty, tb.max.z + 0.05]], tailSize: 0.7 });
     m.userData.tailGlows = tg;
   }

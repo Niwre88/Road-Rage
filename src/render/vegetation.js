@@ -206,10 +206,34 @@ function withWind(mat, strength, key) {
   return mat;
 }
 
+// Snow lying on whatever faces up (needle tiers, crown tops, rock tops). Chains onto an existing onBeforeCompile.
+function withSnow(mat, amount = 0.85) {
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        vec3 wn = inverseTransformDirection(normal, viewMatrix);
+        #ifdef USE_MAP
+          vec2 sp = floor(vMapUv * 7.0);
+        #else
+          vec2 sp = vec2(0.0);
+        #endif
+        float h = fract(sin(dot(sp, vec2(12.9898, 78.233))) * 43758.5453);
+        float patchy = smoothstep(0.25, 0.75, h);
+        float cover = smoothstep(0.5, 0.95, abs(wn.y)) * patchy * ${amount.toFixed(2)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.97), cover);
+      }`);
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '|snow' + amount;
+  return mat;
+}
+
 const protoCache = new Map();
 // Returns [{ geometry, material, tint }] – tint: whether the instance colour applies.
-export function treePrototype(kind, renderer, quality) {
-  const key = kind + quality;
+export function treePrototype(kind, renderer, quality, snow = false) {
+  const key = kind + quality + (snow ? 'snow' : '');
   if (protoCache.has(key)) return protoCache.get(key);
   const rng = mulberry32(kind.length * 31 + 7);
   const parts = [];
@@ -263,7 +287,10 @@ export function treePrototype(kind, renderer, quality) {
       break;
     }
   }
-  for (const p of parts) p.geometry.userData.shared = true;
+  for (const p of parts) {
+    p.geometry.userData.shared = true;
+    if (snow) withSnow(p.material, kind === 'rock' ? 0.75 : 0.7);
+  }
   protoCache.set(key, parts);
   return parts;
 }
@@ -307,9 +334,10 @@ export function buildGrass(track, terrain, theme, quality, hw, verge) {
         transformed.x += sway * uv.y; transformed.z += sway * 0.5 * uv.y;`);
   };
   mat.customProgramCacheKey = () => 'grass' + fadeFar;
-  const sandy = !!theme.mesas;
-  const tints = sandy ? [0xb89a5a, 0xa08850, 0xc8ab6a] : theme.grass;
-  const perMetre = (quality === 'high' ? 24 : 11) * (sandy ? 0.2 : 1);
+  const sandy = !!theme.mesas, snowy = !!theme.snow;
+  // desert: dry tufts; snow: a few straw-coloured stalks poking out of the snow
+  const tints = sandy ? [0xb89a5a, 0xa08850, 0xc8ab6a] : snowy ? [0x7a6a48, 0x8a7854, 0x6a5e44] : theme.grass;
+  const perMetre = (quality === 'high' ? 24 : 11) * (sandy ? 0.2 : snowy ? 0.12 : 1);
   const blocks = [];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3(), w = {}, col = new THREE.Color();
   for (let s0 = 0; s0 < track.length; s0 += GRASS_BLOCK) {

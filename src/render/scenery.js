@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange, pick } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { VERGE } from './road.js';
-import { signTexture, bannerTexture, wallTexture, roofTexture, facadeTexture, highwaySignTexture } from './textures.js';
+import { signTexture, bannerTexture, wallTexture, wallLitTexture, roofTexture, facadeTexture, highwaySignTexture } from './textures.js';
 import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
@@ -58,7 +58,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   // ---------- trees / rocks ----------
   setRockTheme(theme);
   const kinds = [...new Set(theme.trees)];
-  const protos = Object.fromEntries(kinds.map((k) => [k, treePrototype(k, renderer, quality)]));
+  const protos = Object.fromEntries(kinds.map((k) => [k, treePrototype(k, renderer, quality, !!theme.snowTrees)]));
   const buckets = {};
   const place = (kind, s, lat, scale, rot, tint) => {
     const b = Math.floor(s / BLOCK);
@@ -82,7 +82,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
     }
   }
   // extra rocks
-  if (theme.rocks > 0 && !kinds.includes('rock')) protos.rock = treePrototype('rock', renderer, quality);
+  if (theme.rocks > 0 && !kinds.includes('rock')) protos.rock = treePrototype('rock', renderer, quality, !!theme.snowTrees);
   for (let s = 30; s < track.length; s += 40) {
     if (rng() > theme.rocks) continue;
     const side = rng() < 0.5 ? -1 : 1;
@@ -117,6 +117,8 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   if (theme.houses > 0) {
     const { body, roof } = houseGeometries();
     const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture(renderer), roughness: 0.9 });
+    // at night most houses have their lights on (a separate mesh, so some stay dark)
+    const litMat = theme.night ? new THREE.MeshStandardMaterial({ map: wallTexture(renderer), roughness: 0.9, emissiveMap: wallLitTexture(renderer), emissive: 0xffffff, emissiveIntensity: 1.4 }) : null;
     const roofMat = new THREE.MeshStandardMaterial({ map: roofTexture(renderer), roughness: 0.8, flatShading: true });
     const items = [];
     for (let s = 120; s < track.length - 100; s += randRange(rng, 90, 260)) {
@@ -131,8 +133,12 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
       }
     }
     if (items.length) {
-      const bodies = new THREE.InstancedMesh(body, wallMat, items.length);
+      items.forEach((it) => { it.lit = !!litMat && rng() < 0.75; });
+      const nLit = items.filter((it) => it.lit).length;
+      const bodies = new THREE.InstancedMesh(body, wallMat, Math.max(1, items.length - nLit));
+      const litBodies = nLit ? new THREE.InstancedMesh(body, litMat, nLit) : null;
       const roofs = new THREE.InstancedMesh(roof, roofMat, items.length);
+      let kd = 0, kl = 0;
       const wallCols = [0xf2e8d5, 0xe8d8b8, 0xf5f5f0, 0xd9c7a7, 0xc9d6df];
       const roofCols = [0xa33a2a, 0x7a3a2a, 0x4a4a52, 0x8a4a2a];
       items.forEach((it, k) => {
@@ -142,13 +148,17 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
         e.set(0, -tmp.heading + (it.side > 0 ? Math.PI / 2 : -Math.PI / 2), 0); q.setFromEuler(e);
         sc.set(randRange(rng, 0.8, 1.2), randRange(rng, 0.9, 1.2), randRange(rng, 0.8, 1.1)); pos.set(w.x, y - 0.5, w.z);
         m4.compose(pos, q, sc);
-        bodies.setMatrixAt(k, m4); roofs.setMatrixAt(k, m4);
-        bodies.setColorAt(k, col.set(pick(rng, wallCols))); roofs.setColorAt(k, col.set(pick(rng, roofCols)));
+        const target = it.lit ? litBodies : bodies, j = it.lit ? kl++ : kd++;
+        target.setMatrixAt(j, m4); roofs.setMatrixAt(k, m4);
+        target.setColorAt(j, col.set(pick(rng, wallCols))); roofs.setColorAt(k, col.set(pick(rng, roofCols)));
       });
-      bodies.computeBoundingSphere(); roofs.computeBoundingSphere();
-      bodies.castShadow = roofs.castShadow = shadows;
-      bodies.receiveShadow = true;
-      group.add(bodies, roofs);
+      bodies.count = kd;
+      for (const m of [bodies, litBodies, roofs]) {
+        if (!m) continue;
+        m.computeBoundingSphere();
+        m.castShadow = shadows; m.receiveShadow = true;
+        group.add(m);
+      }
     }
   }
 

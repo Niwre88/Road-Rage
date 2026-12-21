@@ -363,6 +363,29 @@ export function wallTexture(renderer) {
   });
 }
 
+// Emissive map for the house walls at night: the two windows glow warm (same layout as wallTexture),
+// with curtains and a window cross; a lamp over the door.
+export function wallLitTexture(renderer) {
+  return cached('wall-lit', () => {
+    const S = 256;
+    const [c, ctx] = canvas(S, S);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
+    const win = (x, y, w, h, tone) => {
+      const g = ctx.createRadialGradient(x + w / 2, y + h * 0.6, 4, x + w / 2, y + h / 2, w * 0.8);
+      g.addColorStop(0, tone[0]); g.addColorStop(1, tone[1]);
+      ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(120,40,10,0.55)'; ctx.fillRect(x, y, w * 0.22, h); ctx.fillRect(x + w * 0.78, y, w * 0.22, h);   // curtains
+      ctx.fillStyle = '#000'; ctx.fillRect(x + w / 2 - 2, y, 4, h); ctx.fillRect(x, y + h * 0.4, w, 4);
+    };
+    win(30, 60, 50, 66, ['#ffe2a0', '#c8701e']);
+    win(170, 60, 50, 66, ['#fff0c8', '#d08a3a']);
+    const lamp = ctx.createRadialGradient(127, 138, 1, 127, 138, 26);
+    lamp.addColorStop(0, '#fff4d0'); lamp.addColorStop(0.3, 'rgba(255,200,120,0.6)'); lamp.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = lamp; ctx.fillRect(96, 110, 62, 60);
+    return finish(c, renderer);
+  });
+}
+
 export function roofTexture(renderer) {
   return cached('roof', () => {
     const S = 256;
