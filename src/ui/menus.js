@@ -1,7 +1,7 @@
 // DOM screens: title, track select, garage, settings, help, pause, results.
 import { WEATHERS, WEATHER_IDS } from '../game/weather.js';
 import { BIKES, TRACKS, LEVEL_COUNT, TRACKS_TO_ADVANCE, bikeById, trackLength } from '../core/data.js';
-import { repairCost, tradeIn, prizeFor } from '../game/progress.js';
+import { repairCost, tradeIn, prizeFor, TUNE_PARTS, PAINTS, PAINT_COST, tuneCost, bestKey } from '../game/progress.js';
 import { THEMES } from '../render/themes.js';
 
 const euro = (n) => n.toLocaleString('de-DE') + ' €';
@@ -65,6 +65,7 @@ export function createMenus(root, device) {
     return opts.map(([id, icon, name]) => `<button class="chip ${id === cur ? 'on' : ''}" data-action="${enabled ? 'weather' : ''}" data-arg="${id}" ${enabled ? '' : 'disabled'}>${icon} ${esc(name)}</button>`).join('');
   }
 
+  const fmtTime = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
   function tracks(save, on) {
     const r = save.results[save.level] || {};
     const cards = TRACKS.map((t) => {
@@ -74,7 +75,8 @@ export function createMenus(root, device) {
       return `<button class="card track-card" data-action="pick" data-arg="${t.id}" style="--c1:${hex(th.skyTop)};--c2:${hex(th.grass[0])};--c3:${hex(th.skyHorizon)}">
         <div class="card-art"><i class="sun"></i><i class="hills"></i><i class="road"></i></div>
         <div class="card-body"><b>${esc(t.name)}</b><small>${esc(t.desc)}</small>
-        <span class="badge ${ok ? 'ok' : best ? 'meh' : ''}">${best ? (ok ? '✓ ' : '') + 'Bestes: Platz ' + best : 'Noch nicht gefahren'}</span></div>
+        <span class="badge ${ok ? 'ok' : best ? 'meh' : ''}">${best ? (ok ? '✓ ' : '') + 'Bestes: Platz ' + best : 'Noch nicht gefahren'}</span>
+        ${save.best && save.best[bestKey(t.id, save.level)] ? `<span class="badge time">⏱ ${fmtTime(save.best[bestKey(t.id, save.level)])}</span>` : ''}</div>
       </button>`;
     }).join('');
     const done = TRACKS.filter((t) => r[t.id] && r[t.id] <= 3).length;
@@ -116,8 +118,33 @@ export function createMenus(root, device) {
         <p class="sub">Dein altes Motorrad wird für ${euro(ti)} in Zahlung genommen.</p>
         ${save.bikeDamage > 0 ? `<div class="repair-row">Zustand ${100 - Math.round(save.bikeDamage)}% <button class="btn small" data-action="repair" ${save.money < cost ? 'disabled' : ''}>Reparieren · ${euro(cost)}</button></div>` : ''}
         <div class="cards bikes">${rows}</div>
+        ${tuningPanel(save)}
         ${statusBar(save)}
       </div>`, on);
+  }
+
+  // Tuning parts (3 stages each) and paint for the current bike.
+  function tuningPanel(save) {
+    const tune = save.tune || {};
+    const parts = Object.entries(TUNE_PARTS).map(([k, p]) => {
+      const lvl = tune[k] || 0;
+      const cost = tuneCost(save, k);
+      const dots = [0, 1, 2].map((i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('');
+      return `<div class="tune-row"><div><b>${p.name}</b><small>${p.desc}</small></div><span class="dots">${dots}</span>
+        ${cost == null ? '<span class="badge ok">Max</span>' : `<button class="btn small ${save.money >= cost ? 'primary' : ''}" data-action="tune" data-arg="${k}" ${save.money < cost ? 'disabled' : ''}>Stufe ${lvl + 1} · ${euro(cost)}</button>`}</div>`;
+    }).join('');
+    const bike = bikeById(save.bikeId);
+    const paints = PAINTS.map((c) => {
+      const col = c == null ? bike.color : c;
+      const on = (save.paint ?? null) === c;
+      return `<button class="paint ${on ? 'on' : ''}" data-action="paint" data-arg="${c}" style="--pc:${hex(col)}" title="${c == null ? 'Werkslack' : 'Lackieren'}" ${on || save.money < PAINT_COST ? 'disabled' : ''}>${c == null ? '<em>Werk</em>' : ''}</button>`;
+    }).join('');
+    return `<div class="tuning">
+      <h3>Tuning · ${esc(bike.name)}</h3>
+      ${parts}
+      <div class="tune-row paint-row"><div><b>Lackierung</b><small>${euro(PAINT_COST)} pro Farbwechsel</small></div><div class="paints">${paints}</div></div>
+      <p class="hint">Tuning bleibt beim Motorrad – kaufst du ein neues, fängst du wieder bei Stufe 0 an.</p>
+    </div>`;
   }
 
   function settings(save, on) {
@@ -209,6 +236,9 @@ export function createMenus(root, device) {
     if (outcome.fine) lines.push(`<div class="money-line minus">Strafe <b>−${euro(outcome.fine)}</b></div>`);
     if (outcome.repair) lines.push(`<div class="money-line minus">Abschleppen & Reparatur <b>−${euro(outcome.repair)}</b></div>`);
     if (res.knockouts) lines.push(`<div class="money-line">Gegner ausgeknockt <b>${res.knockouts}</b></div>`);
+    if (outcome.record) lines.push(`<div class="money-line plus">⏱ Neue Bestzeit <b>${fmt(outcome.record.time)}</b></div>`);
+    else if (outcome.best) lines.push(`<div class="money-line">⏱ Bestzeit <b>${fmt(outcome.best)}</b></div>`);
+    if (outcome.grudge) lines.push(`<div class="money-line minus">⚔ ${esc(outcome.grudge)}</div>`);
     lines.push(`<div class="money-line">Motorrad-Zustand <b>${100 - Math.round(save.bikeDamage)}%</b></div>`);
     let banner = '';
     if (outcome.champion) banner = '<div class="levelup">🏆 Du bist Champion von Road Rage!</div>';

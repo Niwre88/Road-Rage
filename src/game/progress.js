@@ -11,6 +11,10 @@ export function newSave() {
     bikeId: BIKES[0].id,
     bikeDamage: 0,
     results: {},
+    tune: { engine: 0, brakes: 0, tyres: 0 },
+    paint: null,
+    best: {},          // 'trackId:level' -> best finishing time (s)
+    rivals: {},        // rival name -> { grudge, theirKOs, yourKOs, met }
     champion: false,
     stats: { races: 0, wins: 0, knockouts: 0, busted: 0 },
     settings: { sound: true, music: true, view: 'chase', quality: 'auto', touchLayout: 'buttons', autoGas: true },
@@ -30,7 +34,7 @@ export function loadSave(storage) {
     const s = JSON.parse(raw);
     if (!valid(s)) return newSave();
     const base = newSave();
-    return { ...base, ...s, stats: { ...base.stats, ...s.stats }, settings: { ...base.settings, ...s.settings } };
+    return { ...base, ...s, stats: { ...base.stats, ...s.stats }, settings: { ...base.settings, ...s.settings }, tune: { ...base.tune, ...s.tune } };
   } catch {
     return newSave();
   }
@@ -111,5 +115,64 @@ export function buyBike(save, bikeId) {
   save.money -= cost;
   save.bikeId = bike.id;
   save.bikeDamage = 0;
+  save.tune = { engine: 0, brakes: 0, tyres: 0 };   // tuning parts stay with the old bike
+  save.paint = null;
   return { ok: true, cost };
+}
+
+// ---------- tuning ----------
+export const TUNE_PARTS = {
+  engine: { name: 'Motor', desc: '+4 % Topspeed, +5 % Beschleunigung je Stufe', costs: [900, 2200, 4800] },
+  brakes: { name: 'Bremsen', desc: '+8 % Bremskraft je Stufe', costs: [500, 1200, 2600] },
+  tyres: { name: 'Reifen', desc: '+4 % Grip je Stufe (Kurven, Regen, Schnee)', costs: [600, 1400, 3000] },
+};
+export const PAINTS = [null, 0xd8342c, 0x2a62c9, 0x2a9d48, 0xf2b705, 0x8b1fd1, 0x1b1b1f, 0xf2f2f2, 0xff6a13, 0x35c6d8];
+export function tuneCost(save, part) {
+  const lvl = (save.tune || {})[part] || 0;
+  return TUNE_PARTS[part].costs[lvl] ?? null;
+}
+export function buyTune(save, part) {
+  if (!TUNE_PARTS[part]) return { ok: false };
+  save.tune ||= { engine: 0, brakes: 0, tyres: 0 };
+  const cost = tuneCost(save, part);
+  if (cost == null) return { ok: false, reason: 'Schon voll getunt' };
+  if (save.money < cost) return { ok: false, reason: 'Nicht genug Geld' };
+  save.money -= cost;
+  save.tune[part]++;
+  return { ok: true, cost };
+}
+export const PAINT_COST = 250;
+export function setPaint(save, color) {
+  if (save.paint === color) return { ok: false };
+  if (save.money < PAINT_COST) return { ok: false, reason: 'Nicht genug Geld' };
+  save.money -= PAINT_COST;
+  save.paint = color;
+  return { ok: true, cost: PAINT_COST };
+}
+
+// ---------- best times ----------
+export const bestKey = (trackId, level) => `${trackId}:${level}`;
+export function recordTime(save, trackId, level, time) {
+  save.best ||= {};
+  const k = bestKey(trackId, level);
+  const prev = save.best[k];
+  if (prev && prev <= time) return { record: false, prev };
+  save.best[k] = Math.round(time * 100) / 100;
+  return { record: true, prev: prev || null };
+}
+
+// ---------- rivals with a memory ----------
+// grudge rises when you knock someone out and falls slowly when they get even.
+export function rememberRace(save, { kos = [], koedBy = [], met = [] }) {
+  save.rivals ||= {};
+  const R = (n) => (save.rivals[n] ||= { grudge: 0, theirKOs: 0, yourKOs: 0, met: 0 });
+  for (const n of met) R(n).met++;
+  for (const n of kos) { const r = R(n); r.yourKOs++; r.grudge = Math.min(5, r.grudge + 1); }
+  for (const n of koedBy) { const r = R(n); r.theirKOs++; r.grudge = Math.max(0, r.grudge - 0.5); }
+  for (const n of Object.keys(save.rivals)) if (!kos.includes(n) && !koedBy.includes(n) && met.includes(n)) save.rivals[n].grudge = Math.max(0, save.rivals[n].grudge - 0.1);
+}
+export function nemesisOf(save) {
+  let best = null;
+  for (const [name, r] of Object.entries(save.rivals || {})) if (r.grudge >= 1 && (!best || r.grudge > best.grudge)) best = { name, ...r };
+  return best;
 }

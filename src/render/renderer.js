@@ -185,7 +185,7 @@ export function createRenderer(canvas, device) {
   }
   function makeBikeModel(r) {
     const helmet = r.isPlayer ? 0xffd23f : new THREE.Color(r.color).offsetHSL(0.08, 0, 0.12).getHex();
-    return createBikeModel({ color: r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1 });
+    return createBikeModel({ color: r.isPlayer && r.paint != null ? r.paint : r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1 });
   }
 
   const w = {}, smp = {};
@@ -315,6 +315,7 @@ export function createRenderer(canvas, device) {
     world.pickups.update(dt, p, track);
     updateCarFx(performance.now() / 1000);
     syncWeather(dt, p, track);
+    if (world.ghost) syncGhost(race, dt, p, track);
     world.details.skid.update(race, p.s);
     world.details.crowd.update(dt, p.s);
   }
@@ -383,6 +384,20 @@ export function createRenderer(canvas, device) {
     m.userData.tailGlows = tg;
   }
 
+  function syncGhost(race, dt, p, track) {
+    const { b, g, r } = world.ghost;
+    const n = g.d.length / 4;
+    const f = Math.max(0, race.time * g.hz);
+    const i = Math.min(n - 1, Math.floor(f)), j = Math.min(n - 1, i + 1), k = f - Math.floor(f);
+    const v = (o) => g.d[i * 4 + o] + (g.d[j * 4 + o] - g.d[i * 4 + o]) * k;
+    r.s = race.countdown > 0 ? g.d[0] : v(0); r.x = v(1); r.lean = v(2); r.speed = race.countdown > 0 ? 0 : v(3);
+    const done = i >= n - 1;
+    b.root.visible = !done && Math.abs(r.s - p.s) < 250 && !(Math.abs(r.s - p.s) < 2.5 && Math.abs(r.x - p.x) < 0.8);
+    if (!b.root.visible) return;
+    placeOnTrack(b.root, track, r.s, r.x, 0);
+    b.update(r, dt, {});
+  }
+
   const spotV = new THREE.Vector3();
   function syncWeather(dt, p, track) {
     const fx = world.fx;
@@ -428,6 +443,26 @@ export function createRenderer(canvas, device) {
     get scene() { return scene; },
     get perf() { return { frameAvg, resScale }; },
     set onLightning(fn) { onLightning = fn; },
+    // A see-through copy of the player's best run on this track (ghost = { hz, d: [s, x, lean, speed, ...] }).
+    setGhost(g) {
+      if (!world) return;
+      const b = createBikeModel({ color: 0x9fd8ff, accent: 0xffffff, riderColor: 0x9fd8ff, helmetColor: 0xffffff, quality: 'low', number: 0 });
+      b.root.traverse((o) => {
+        if (!o.isMesh) return;
+        const mats = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => {
+          const c = m.clone();
+          c.userData = {};
+          c.transparent = true; c.opacity = 0.32; c.depthWrite = false;
+          if (c.emissive) { c.emissive.set(0x3a8cff); c.emissiveIntensity = 0.6; }
+          return c;
+        });
+        o.material = Array.isArray(o.material) ? mats : mats[0];
+        o.castShadow = false;
+        o.renderOrder = 3;
+      });
+      scene.add(b.root);
+      world.ghost = { b, g, r: { state: 'ride', speed: 0, lean: 0, yaw: 0, punchT: 0, kickT: 0, weapon: null, boost: false, hitFlash: 0, wobble: 0 } };
+    },
     // screen position above a rider's head (for speech bubbles), or null when off screen
     project(r) {
       if (!world) return null;

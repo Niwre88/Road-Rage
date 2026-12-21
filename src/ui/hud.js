@@ -159,7 +159,7 @@ export function createHud(root, device) {
       }
       rivalBar.classList.toggle('on', !!best);
       if (best) {
-        rname.textContent = best.name + (best.weapon ? ' ' + (WEAPON_ICONS[best.weapon] || '') : '');
+        rname.textContent = (best.nemesis ? '⚔ ' : '') + best.name + (best.weapon ? ' ' + (WEAPON_ICONS[best.weapon] || '') : '');
         rhp.style.width = Math.max(0, (best.health / best.maxHealth) * 100) + '%';
       }
       cop.classList.toggle('on', !!race.sirenOn);

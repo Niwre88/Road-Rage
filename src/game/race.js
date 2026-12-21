@@ -37,7 +37,7 @@ export const RUNOUT = 320;
 const RAIL_X = 1.3; // guard rail distance beyond the asphalt edge
 
 export class Race {
-  constructor(trackDef, { level = 1, bike = BIKES[0], bikeDamage = 0, seed = Date.now() % 100000, segments, traffic = true, police = true, playerName = 'Du', weather = 'random' } = {}) {
+  constructor(trackDef, { level = 1, bike = BIKES[0], bikeDamage = 0, seed = Date.now() % 100000, segments, traffic = true, police = true, playerName = 'Du', weather = 'random', tune = null, paint = null, nemesis = null } = {}) {
     this.trackDef = trackDef;
     this.weather = pickWeather(weather, trackDef, seed, level);
     this.grip = weatherOf(this.weather).grip * (trackDef.grip || 1);
@@ -60,7 +60,12 @@ export class Race {
 
     // Grid: 2 rows of 4; player in the second row.
     const rng = this.rng;
-    const pool = [...RIVALS].sort(() => rng() - 0.5).slice(0, 7);
+    let pool = [...RIVALS].sort(() => rng() - 0.5).slice(0, 7);
+    // a rival who holds a grudge always turns up
+    if (nemesis && !pool.some((p) => p.name === nemesis.name)) {
+      const nm = RIVALS.find((p) => p.name === nemesis.name);
+      if (nm) pool = [nm, ...pool.slice(0, 6)];
+    }
     this.riders = [];
     let k = 0;
     for (let row = 0; row < 2; row++) {
@@ -70,6 +75,8 @@ export class Race {
         if (row === 1 && col === 2) {
           this.player = createRider({ id: 0, name: playerName, bike, s, x, isPlayer: true, color: 0xf5f5f5 });
           this.player.bikeDamage = bikeDamage;
+          if (tune) this.player.tune = { ...tune };
+          if (paint != null) this.player.paint = paint;
           this.riders.push(this.player);
           continue;
         }
@@ -77,6 +84,7 @@ export class Race {
         const bikeIdx = Math.max(0, Math.min(BIKES.length - 1, level - 2 + Math.floor(rng() * 3)));
         const r = createRider({ id: k, name: p.name, bike: BIKES[bikeIdx], s, x, color: p.color });
         r.ai = makeBrain({ ...p, skill: Math.min(1, p.skill * (0.85 + level * 0.05)) }, rng);
+        if (nemesis && p.name === nemesis.name) { r.ai.grudge = nemesis.grudge; r.nemesis = true; if (!r.weapon) r.weapon = pickWeapon(rng, level + 1); }
         if (rng() < Math.min(0.95, 0.35 + p.weapon * (0.6 + level * 0.08))) r.weapon = pickWeapon(rng, level);
         this.riders.push(r);
       }

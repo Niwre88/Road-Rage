@@ -3,7 +3,7 @@ import { detectDevice } from './core/device.js';
 import { TRACKS, bikeById, trackById } from './core/data.js';
 import { Race } from './game/race.js';
 import { aiInput, makeBrain } from './game/ai.js';
-import { loadSave, writeSave, newSave, applyResult, buyBike, repairBike } from './game/progress.js';
+import { loadSave, writeSave, newSave, applyResult, buyBike, repairBike, buyTune, setPaint, recordTime, rememberRace, nemesisOf, bestKey } from './game/progress.js';
 import { createRenderer } from './render/renderer.js';
 import { createInput } from './input/input.js';
 import { createAudio } from './audio/audio.js';
@@ -117,7 +117,28 @@ let race = null;
 let demo = false;
 let acc = 0;
 let resultTimer = 0;
-let recorder = null, replay = null, replayBack = null;
+let recorder = null, replay = null, replayBack = null, ghostRec = null;
+const GHOST_HZ = 5;
+const ghostKey = (trackId, level) => 'roadrage-ghost:' + bestKey(trackId, level);
+function recordGhost() {
+  const g = ghostRec;
+  if (!g || g.race !== race || race.countdown > 0 || race.player.finished) return;
+  while (race.time >= g.next) {
+    const p = race.player;
+    g.d.push(Math.round(p.s * 10) / 10, Math.round(p.x * 100) / 100, Math.round(p.lean * 100) / 100, Math.round(p.speed * 10) / 10);
+    g.next += 1 / GHOST_HZ;
+  }
+}
+function saveGhost(r) {
+  if (!ghostRec || ghostRec.race !== r) return;
+  try { localStorage.setItem(ghostKey(r.trackDef.id, r.level), JSON.stringify({ hz: GHOST_HZ, t: r.player.finishTime, bike: r.player.bike.id, d: ghostRec.d })); } catch { /* storage full */ }
+}
+function loadGhost(r) {
+  try {
+    const g = JSON.parse(localStorage.getItem(ghostKey(r.trackDef.id, r.level)) || 'null');
+    return g && Array.isArray(g.d) && g.d.length > 8 ? g : null;
+  } catch { return null; }
+}
 let lastTrackId = TRACKS[0].id;
 const throttle = { bump: 0, scrape: 0 };
 
@@ -130,6 +151,9 @@ function newRace(trackId, isDemo = false) {
     seed: (Date.now() % 100000) | 0,
     playerName: 'Du',
     weather: isDemo ? 'random' : (save.settings.weather || 'random'),
+    tune: isDemo ? null : save.tune,
+    paint: isDemo ? null : save.paint,
+    nemesis: isDemo ? null : nemesisOf(save),
   });
   if (isDemo) r.player.ai = makeBrain({ skill: 0.85, aggression: 0.7 }, r.rng);
   return r;
@@ -191,8 +215,14 @@ async function launchRace(r) {
   slowT = 0;
   gfx.onLightning = (a) => { if (audio.thunder) audio.thunder(a); input.buzz(60, a * 0.4); };
   recorder = new Recorder(r);
+  ghostRec = { race: r, next: 0, d: [] };
   audio.music('race', (r.trackDef.seed * 31 + (Date.now() % 997)) | 0);
   if (!(await loadWorld(r, setLoad))) return false;
+  const ghost = r.online ? null : loadGhost(r);
+  if (ghost) gfx.setGhost(ghost);
+  const nm = r.riders.find((o) => o.nemesis);
+  if (nm) setTimeout(() => { if (race === r) hud.message(`⚔ ${nm.name} will Rache für den K.O.!`, 'bad', 2.4); }, 4200);
+  else if (ghost) setTimeout(() => { if (race === r) hud.message('👻 Dein Geist fährt mit: Bestzeit schlagen!', 'small', 2.2); }, 4200);
   hideLoader();
   hud.show(true);
   if (r.hold) hud.message('Warte auf die anderen …', '', 60);
@@ -512,6 +542,8 @@ function showGarage() {
   menus.garage(save, {
     back: () => { click(); showTitle(); },
     buy: (id) => { const r = buyBike(save, id); if (r.ok) { persist(); audio.sfx('cash'); } showGarage(); },
+    tune: (part) => { const r = buyTune(save, part); if (r.ok) { persist(); audio.sfx('cash'); } showGarage(); },
+    paint: (c) => { const r = setPaint(save, c === 'null' ? null : +c); if (r.ok) { persist(); audio.sfx('cash'); } showGarage(); },
     repair: () => { repairBike(save); persist(); audio.sfx('cash'); showGarage(); },
   });
 }
@@ -545,6 +577,26 @@ function showResults() {
   if (race.online) { showOnlineResults(); return; }
   const res = race.result;
   const outcome = applyResult(save, { trackId: race.trackDef.id, place: res.place, bikeDamage: res.bikeDamage, busted: res.busted, fine: res.fine, knockouts: res.knockouts });
+  // best time + ghost
+  const pl = race.player;
+  if (pl.finished && !res.busted && !res.wrecked) {
+    const rec = recordTime(save, race.trackDef.id, race.level, pl.finishTime);
+    if (rec.record) { outcome.record = { time: pl.finishTime, prev: rec.prev }; saveGhost(race); }
+    else outcome.best = rec.prev;
+  }
+  // rivals remember who knocked whom out
+  const mem = { kos: [], koedBy: [], met: race.riders.filter((r) => !r.isPlayer).map((r) => r.name) };
+  for (const e of recorder && recorder.race === race ? recorder.events : []) {
+    if (e.type !== 'ko') continue;
+    const a = race.byId(e.a), b = race.byId(e.b);
+    if (!a || !b || a.isCop || b.isCop) continue;
+    if (a.isPlayer) mem.kos.push(b.name); else if (b.isPlayer) mem.koedBy.push(a.name);
+  }
+  rememberRace(save, mem);
+  const nm = race.riders.find((r) => r.nemesis);
+  if (mem.kos.length) outcome.grudge = `${mem.kos[mem.kos.length - 1]} wird sich das merken …`;
+  else if (nm && mem.koedBy.includes(nm.name)) outcome.grudge = `${nm.name} hat sich gerächt.`;
+  persist();
   persist();
   mode = 'result';
   input.setEnabled(false);
@@ -732,6 +784,7 @@ function simStep(dt, maxSteps = 4) {
     }
     if (steps === maxSteps) acc = 0;
     if (!demo && recorder && recorder.race === race && (mode === 'race' || mode === 'result')) recorder.capture();
+    if (!demo && mode === 'race' && !race.online) recordGhost();
     if (!demo && mode === 'race') watchPerf(dt);
     if (online) netTick(dt);
     if (demo) {

@@ -309,3 +309,21 @@ kbd { display: inline-block; min-width: 26px; text-align: center; padding: 3px 7
 .replay-bar.slow .rp-slow { opacity: 1; }
 .rp-buttons { position: absolute; bottom: calc(7vh - 46px); right: 14px; display: flex; gap: 8px; z-index: 2; }
 .rp-buttons button { pointer-events: auto; cursor: pointer; font: inherit; font-weight: 700; font-size: 13px; color: #fff; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); border-radius: 99px; padding: 8px 14px; }
+
+/* garage tuning */
+.tuning { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.04); }
+.tuning h3 { margin: 0 0 8px; font-size: 16px; }
+.tune-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.06); }
+.tune-row > div:first-child { flex: 1; min-width: 0; }
+.tune-row b { display: block; }
+.tune-row small { opacity: .65; font-size: 12px; }
+.tune-row .dots { display: flex; gap: 4px; }
+.tune-row .dots i { width: 14px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); }
+.tune-row .dots i.on { background: var(--y); }
+.paints { display: flex; flex-wrap: wrap; gap: 6px; }
+.paint { pointer-events: auto; cursor: pointer; width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); background: var(--pc); padding: 0; position: relative; }
+.paint em { position: absolute; inset: auto 0 -15px; font-size: 9px; font-style: normal; opacity: .7; }
+.paint.on { border-color: var(--y); box-shadow: 0 0 0 3px rgba(255,210,63,.35); }
+.paint:disabled:not(.on) { opacity: .5; cursor: default; }
+.badge.time { margin-left: 6px; background: rgba(53,198,216,.18); color: #9fe8f2; }
+@media (max-width: 560px) { .tune-row { flex-wrap: wrap; } }

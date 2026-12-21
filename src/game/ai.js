@@ -79,11 +79,12 @@ export function aiInput(r, race, dt) {
   // Combat: close in on a nearby opponent and swing.
   let punch = 0;
   b.punchDelay -= dt;
-  const victim = b.cop ? player : pickVictim(r, race);
+  const victim = b.cop ? player : pickVictim(r, race, b.grudge || 0);
   if (victim && victim.state === 'ride') {
     const ds = victim.s - r.s;
     const dx = victim.x - r.x;
-    const eager = b.cop ? 1 : b.aggression;
+    // a rival with a grudge goes for you much more eagerly
+    const eager = b.cop ? 1 : victim.isPlayer && b.grudge ? Math.min(1, Math.max(b.aggression, 0.55) + b.grudge * 0.1) : b.aggression;
     if (Math.abs(ds) < 14 && rng() < eager * 0.9) {
       const side = dx >= 0 ? 1 : -1;
       targetX = victim.x - side * 1.35;
@@ -135,11 +136,11 @@ export function aiInput(r, race, dt) {
   return { throttle, brake, steer, punch, kick, nitro };
 }
 
-function pickVictim(r, race) {
-  let best = null, bestD = 12;
+function pickVictim(r, race, grudge = 0) {
+  let best = null, bestD = 12 + grudge * 4;
   for (const o of race.riders) {
     if (o === r || o.state !== 'ride') continue;
-    const d = Math.abs(o.s - r.s) + Math.abs(o.x - r.x) * 0.5 - (o.isPlayer ? 3 : 0);
+    const d = Math.abs(o.s - r.s) + Math.abs(o.x - r.x) * 0.5 - (o.isPlayer ? 3 + grudge * 4 : 0);
     if (d < bestD) { bestD = d; best = o; }
   }
   return best;
