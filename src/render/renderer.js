@@ -178,7 +178,7 @@ export function createRenderer(canvas, device) {
   function makeBike(r, night = false) {
     const b = makeBikeModel(r);
     if (night) {
-      addVehicleGlows(b.bike, { head: [[0, 0.82, -1.0]], tail: [[0, 1.03, 1.0]], headSize: 0.75, tailSize: 0.42 });
+      addVehicleGlows(b.bike, { head: [[0, 0.79, -1.07]], tail: [[0, 1.075, 1.0]], headSize: 0.75, tailSize: 0.42 });
       if (!r.isPlayer) addVehicleGlows(b.root, { beam: [-1.0, 16, 6, 0.32] });
     }
     return b;

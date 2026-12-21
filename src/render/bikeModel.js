@@ -54,6 +54,63 @@ function capsule(a, b, r, seg = 12) {
   g.translate(va.x, va.y, va.z);
   return g;
 }
+// box of cross-section w × h from a to b (h measured in the plane containing up)
+function beam(a, b, w, h) {
+  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
+  const len = va.distanceTo(vb);
+  const g = new THREE.BoxGeometry(w, h, len);
+  const dir = vb.clone().sub(va).normalize();
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir));
+  const mid = va.clone().add(vb).multiplyScalar(0.5);
+  g.translate(mid.x, mid.y, mid.z);
+  return g;
+}
+// smooth pipe through points
+function sweep(points, r, seg = 8) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  return new THREE.TubeGeometry(curve, 16, r, seg, false);
+}
+// Shaped limb from a to b: a ring per profile point [t (0..1 along a→b), radius], coloured per vertex by
+// colorFn(t, out, upward) where out = cos of the angle towards +x (the limb's outer side for side = +1).
+const _X = new THREE.Vector3(1, 0, 0);
+function limb(a, b, prof, colorFn, { seg = 14, side = 1, flat = 1 } = {}) {
+  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
+  const dir = vb.clone().sub(va); const len = dir.length(); dir.normalize();
+  let sd = _X.clone().sub(dir.clone().multiplyScalar(_X.dot(dir)));
+  if (sd.lengthSq() < 1e-6) sd = new THREE.Vector3(0, 0, 1);
+  sd.normalize();
+  const u2 = new THREE.Vector3().crossVectors(dir, sd).normalize();
+  const pos = [], uv = [], colr = [], idx = [];
+  const c = new THREE.Color();
+  const ring = seg + 1;
+  prof.forEach(([t, r], i) => {
+    const cen = va.clone().addScaledVector(dir, t * len);
+    for (let k = 0; k <= seg; k++) {
+      const ang = (k / seg) * Math.PI * 2;
+      const co = Math.cos(ang), si = Math.sin(ang);
+      const p = cen.clone().addScaledVector(sd, co * r * flat).addScaledVector(u2, si * r);
+      pos.push(p.x, p.y, p.z); uv.push(k / seg, t);
+      c.set(colorFn(t, co * side, si));
+      colr.push(c.r, c.g, c.b);
+    }
+    if (i < prof.length - 1) for (let k = 0; k < seg; k++) { const q = i * ring + k; idx.push(q, q + 1, q + ring, q + 1, q + ring + 1, q + ring); }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g.toNonIndexed();
+}
+// radius profiles (t, r): rounded ends, a little muscle
+const PROF = {
+  thigh: [[-0.1, 0.0], [-0.08, 0.05], [-0.02, 0.078], [0.15, 0.088], [0.45, 0.082], [0.8, 0.066], [1.0, 0.06], [1.07, 0.04], [1.1, 0.0]],
+  shin: [[-0.1, 0.0], [-0.08, 0.045], [0.0, 0.062], [0.2, 0.068], [0.45, 0.06], [0.8, 0.047], [1.0, 0.045], [1.04, 0.0]],
+  upper: [[-0.14, 0.0], [-0.1, 0.05], [0.0, 0.066], [0.3, 0.064], [0.75, 0.055], [1.0, 0.05], [1.08, 0.0]],
+  fore: [[-0.08, 0.0], [-0.05, 0.045], [0.05, 0.054], [0.3, 0.056], [0.75, 0.045], [1.0, 0.041], [1.03, 0.0]],
+  boot: [[-0.06, 0.0], [-0.03, 0.05], [0.1, 0.058], [0.55, 0.055], [0.85, 0.045], [1.0, 0.03], [1.04, 0.0]],
+};
 const rbox = (w, h, d, r, x, y, z) => T(new RoundedBoxGeometry(w, h, d, 2, r), x, y, z);
 const ellipsoid = (rx, ry, rz, x, y, z, ws = 16, hs = 12) => T(new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz), x, y, z);
 
@@ -61,33 +118,37 @@ const ellipsoid = (rx, ry, rz, x, y, z, ws = 16, hs = 12) => T(new THREE.SphereG
 let shared = null;
 function sharedGeometries() {
   if (shared) return shared;
-  // fairing + tank + tail as one smooth loft (painted with the livery)
+  // fairing + tank + tail as one loft (painted with the livery). Sport-bike silhouette: a sharp nose,
+  // deep side panels in front of the engine, cut away behind them so engine and frame show,
+  // a raised tank and a thin upswept tail. Higher superellipse exponents give crisper edges.
   const body = loft([
-    { z: -1.05, cy: 0.80, w: 0.04, top: 0.04, bot: 0.04, n: 2.2 },
-    { z: -0.98, cy: 0.80, w: 0.14, top: 0.12, bot: 0.12, n: 2.4 },
-    { z: -0.84, cy: 0.80, w: 0.21, top: 0.17, bot: 0.14, n: 2.6 },
-    { z: -0.66, cy: 0.80, w: 0.24, top: 0.18, bot: 0.15, n: 2.8 },
-    { z: -0.44, cy: 0.74, w: 0.25, top: 0.26, bot: 0.20, n: 2.9 },
-    { z: -0.28, cy: 0.70, w: 0.245, top: 0.33, bot: 0.31, n: 2.9 },
-    { z: -0.08, cy: 0.72, w: 0.215, top: 0.30, bot: 0.30, n: 2.9 },
-    { z: 0.12, cy: 0.80, w: 0.15, top: 0.16, bot: 0.22, n: 2.6 },
-    { z: 0.34, cy: 0.88, w: 0.12, top: 0.08, bot: 0.12, n: 2.5 },
-    { z: 0.62, cy: 0.95, w: 0.11, top: 0.07, bot: 0.09, n: 2.4 },
-    { z: 0.86, cy: 1.01, w: 0.07, top: 0.05, bot: 0.05, n: 2.2 },
-    { z: 0.98, cy: 1.04, w: 0.025, top: 0.025, bot: 0.025, n: 2.0 },
-  ], { segments: 32, steps: 4 });
+    { z: -1.12, cy: 0.755, w: 0.025, top: 0.02, bot: 0.025, n: 2.0 },
+    { z: -1.04, cy: 0.765, w: 0.085, top: 0.055, bot: 0.085, n: 2.8 },
+    { z: -0.92, cy: 0.785, w: 0.155, top: 0.11, bot: 0.15, n: 3.4 },
+    { z: -0.76, cy: 0.805, w: 0.215, top: 0.16, bot: 0.22, n: 3.8 },
+    { z: -0.62, cy: 0.81, w: 0.24, top: 0.18, bot: 0.27, n: 3.8 },
+    { z: -0.5, cy: 0.80, w: 0.245, top: 0.2, bot: 0.3, n: 3.6 },
+    { z: -0.36, cy: 0.84, w: 0.235, top: 0.2, bot: 0.22, n: 3.4 },
+    { z: -0.2, cy: 0.9, w: 0.205, top: 0.17, bot: 0.1, n: 3.0 },
+    { z: -0.02, cy: 0.91, w: 0.175, top: 0.14, bot: 0.06, n: 2.9 },
+    { z: 0.12, cy: 0.93, w: 0.14, top: 0.07, bot: 0.07, n: 2.8 },
+    { z: 0.34, cy: 0.97, w: 0.12, top: 0.06, bot: 0.1, n: 3.0 },
+    { z: 0.62, cy: 1.01, w: 0.1, top: 0.065, bot: 0.075, n: 3.2 },
+    { z: 0.86, cy: 1.06, w: 0.06, top: 0.045, bot: 0.04, n: 3.0 },
+    { z: 0.99, cy: 1.09, w: 0.02, top: 0.02, bot: 0.02, n: 2.4 },
+  ], { segments: 36, steps: 5 });
   const seat = loft([
-    { z: -0.04, cy: 0.98, w: 0.10, top: 0.02, bot: 0.03 },
-    { z: 0.08, cy: 0.985, w: 0.14, top: 0.045, bot: 0.04 },
-    { z: 0.30, cy: 0.99, w: 0.12, top: 0.04, bot: 0.04 },
-    { z: 0.40, cy: 1.03, w: 0.09, top: 0.04, bot: 0.03 },
-    { z: 0.52, cy: 1.03, w: 0.06, top: 0.03, bot: 0.02 },
+    { z: 0.0, cy: 0.99, w: 0.1, top: 0.02, bot: 0.03 },
+    { z: 0.1, cy: 0.995, w: 0.14, top: 0.045, bot: 0.04 },
+    { z: 0.3, cy: 1.01, w: 0.125, top: 0.04, bot: 0.04 },
+    { z: 0.42, cy: 1.05, w: 0.09, top: 0.04, bot: 0.03 },
+    { z: 0.54, cy: 1.06, w: 0.06, top: 0.03, bot: 0.02 },
   ], { segments: 20, steps: 3 });
   const screen = loft([
-    { z: -0.93, cy: 0.94, w: 0.10, top: 0.015, bot: 0.012 },
-    { z: -0.80, cy: 0.98, w: 0.15, top: 0.05, bot: 0.012 },
-    { z: -0.66, cy: 1.03, w: 0.16, top: 0.05, bot: 0.015 },
-    { z: -0.58, cy: 1.03, w: 0.15, top: 0.02, bot: 0.015 },
+    { z: -0.96, cy: 0.875, w: 0.1, top: 0.015, bot: 0.012, n: 3 },
+    { z: -0.82, cy: 0.95, w: 0.15, top: 0.05, bot: 0.012, n: 3 },
+    { z: -0.68, cy: 1.03, w: 0.165, top: 0.06, bot: 0.015, n: 3 },
+    { z: -0.58, cy: 1.05, w: 0.15, top: 0.02, bot: 0.015, n: 3 },
   ], { segments: 20, steps: 3 });
 
   // metal parts (vertex coloured)
@@ -105,8 +166,30 @@ function sharedGeometries() {
     }),
     col(tube([-0.13, WHEEL_R, REAR_Z], [0.13, WHEEL_R, REAR_Z], 0.022), alu),                                     // rear axle
     col(tube([-0.13, WHEEL_R, FRONT_Z], [0.13, WHEEL_R, FRONT_Z], 0.02), alu),
+    // twin-spar aluminium frame: steering head → over the engine → swingarm pivot
+    col(tube([0, 0.86, -0.6], [0, 1.0, -0.56], 0.045), alu),                                                     // steering head
+    ...[-1, 1].flatMap((sx) => [
+      col(beam([sx * 0.07, 0.95, -0.56], [sx * 0.165, 0.84, -0.22], 0.045, 0.14), alu),
+      col(beam([sx * 0.165, 0.84, -0.22], [sx * 0.15, 0.6, 0.18], 0.045, 0.15), alu),
+      col(beam([sx * 0.15, 0.6, 0.18], [sx * 0.13, 0.42, 0.26], 0.045, 0.12), alu),
+      col(tube([sx * 0.15, 0.42, 0.25], [sx * 0.17, 0.42, 0.25], 0.04, 0.04, 14), dark),                       // pivot cap
+    ]),
+    // rear subframe up to the tail, battery/airbox under the seat
+    ...[-1, 1].flatMap((sx) => [
+      col(tube([sx * 0.15, 0.82, -0.12], [sx * 0.08, 0.94, 0.72], 0.014), alu),
+      col(tube([sx * 0.14, 0.6, 0.16], [sx * 0.08, 0.92, 0.6], 0.012), alu),
+    ]),
+    col(rbox(0.19, 0.16, 0.36, 0.03, 0, 0.8, 0.34), 0x1a1b1f),
+    // radiator behind the front wheel, slanted
+    col(beam([0, 0.42, -0.42], [0, 0.78, -0.48], 0.32, 0.05), 0x1c1e22),
+    ...Array.from({ length: 7 }, (_, k) => col(beam([-0.15 + k * 0.05, 0.43, -0.45], [-0.15 + k * 0.05, 0.77, -0.51], 0.006, 0.01), 0x4a4e55)),
+    // four exhaust headers sweeping down in front of the engine into a collector
+    ...[-0.09, -0.03, 0.03, 0.09].map((x, k) => col(sweep([[x, 0.62, -0.28], [x * 1.1, 0.48, -0.37], [x * 0.6, 0.26, -0.3], [0.02 + k * 0.01, 0.18, -0.08]], 0.02), ti)),
     col(rbox(0.30, 0.30, 0.42, 0.05, 0, 0.42, -0.06), dark),                                                      // engine
     col(rbox(0.33, 0.12, 0.22, 0.03, 0, 0.62, -0.16), 0x3a3d42),                                                  // cylinder head
+    col(tube([0.15, 0.4, -0.02], [0.18, 0.4, -0.02], 0.11, 0.1, 24), 0x5a5f66),                                  // clutch cover
+    col(tube([-0.15, 0.42, 0.02], [-0.175, 0.42, 0.02], 0.085, 0.08, 22), 0x5a5f66),                             // alternator cover
+    col(rbox(0.26, 0.08, 0.3, 0.03, 0, 0.22, -0.04), 0x2a2c30),                                                   // oil sump
     ...[0, 1, 2, 3].map((k) => col(rbox(0.34, 0.012, 0.2, 0.004, 0, 0.5 + k * 0.025, -0.16), 0x4a4e55)),         // fins
     col(tube([0.0, 0.3, -0.2], [0.13, 0.26, 0.2], 0.035), ti),                                                   // header
     col(tube([0.13, 0.26, 0.2], [0.17, 0.52, 0.6], 0.04), ti),
@@ -135,9 +218,15 @@ function sharedGeometries() {
     col(rbox(0.11, 0.07, 0.008, 0.003, 0, 0.84, 0.938), 0xf2f2f2),                                                // number plate
     col(T(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 14).rotateX(Math.PI / 2), 0, 0.98, -0.62), 0x1b1b1b), // dash
   ]);
+  // lights sit on the fairing surface: find how far forward the nose reaches at (x, y)
+  const bp = body.attributes.position;
+  const frontZ = (x, y) => { let z = 0; for (let i = 0; i < bp.count; i++) if (Math.abs(bp.getX(i) - x) < 0.025 && Math.abs(bp.getY(i) - y) < 0.025) z = Math.min(z, bp.getZ(i)); return z; };
+  // dark headlight housings around the projectors
+  const housings = mergeGeometries([-1, 1].map((sx) => { const z = frontZ(sx * 0.08, 0.79); return col(ellipsoid(0.06, 0.03, 0.03, sx * 0.08, 0.79, z + 0.018, 16, 10), 0x0d0f14); }));
   const lights = mergeGeometries([
-    ...[-1, 1].map((sx) => col(ellipsoid(0.055, 0.022, 0.02, sx * 0.075, 0.82, -0.975, 14, 8), 0xfff6e6)),
-    col(ellipsoid(0.06, 0.02, 0.012, 0, 1.03, 0.975, 14, 8), 0xff1608),
+    ...[-1, 1].map((sx) => { const z = frontZ(sx * 0.08, 0.79); return col(ellipsoid(0.028, 0.016, 0.02, sx * 0.08, 0.79, z + 0.006, 12, 8), 0xfff6e6); }),
+    ...[-1, 1].map((sx) => { const z0 = frontZ(sx * 0.035, 0.75), z1 = frontZ(sx * 0.13, 0.78); return col(beam([sx * 0.035, 0.752, z0 - 0.002], [sx * 0.13, 0.775, z1 - 0.002], 0.01, 0.008), 0xdff0ff); }),   // LED brows
+    col(ellipsoid(0.055, 0.018, 0.012, 0, 1.075, 0.985, 14, 8), 0xff1608),
   ]);
 
   // wheels: tyre (rubber) + rim/hub (metal), front narrower than rear
@@ -158,7 +247,7 @@ function sharedGeometries() {
   ]);
   // contact shadow
   const blob = new THREE.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2).scale(0.55, 1, 1.35);
-  shared = { body, seat, screen, metal, plastic, lights, tyreF: tyre(1.1), tyreR: tyre(1.45), rim, rims: new Map(), blob };
+  shared = { body, seat, screen, metal, plastic: mergeGeometries([plastic, housings]), lights, tyreF: tyre(1.1), tyreR: tyre(1.45), rim, rims: new Map(), blob };
   for (const v of Object.values(shared)) if (v && v.isBufferGeometry) v.userData.shared = true;
   return shared;
 }
@@ -219,29 +308,43 @@ function riderGeometries(jacket, helmet, isCop) {
   const leg = isCop ? 0x1b2440 : jc.clone().lerp(new THREE.Color(0x15161a), 0.55).getHex();
   // torso: loft along its own axis, then tilted forward over the tank
   const torso = loft([
-    { z: 0, w: 0.15, top: 0.11, bot: 0.1 },
-    { z: 0.12, w: 0.14, top: 0.1, bot: 0.11 },
-    { z: 0.3, w: 0.18, top: 0.11, bot: 0.13 },
-    { z: 0.44, w: 0.2, top: 0.09, bot: 0.11 },
-    { z: 0.52, w: 0.12, top: 0.06, bot: 0.06 },
-  ], { segments: 20, steps: 3 });
+    { z: -0.02, w: 0.15, top: 0.1, bot: 0.1, n: 2.6 },
+    { z: 0.1, w: 0.14, top: 0.1, bot: 0.11, n: 2.8 },
+    { z: 0.22, w: 0.16, top: 0.11, bot: 0.125, n: 3.0 },
+    { z: 0.34, w: 0.195, top: 0.115, bot: 0.13, n: 3.2 },
+    { z: 0.44, w: 0.21, top: 0.095, bot: 0.115, n: 3.0 },
+    { z: 0.5, w: 0.17, top: 0.075, bot: 0.085, n: 2.6 },
+    { z: 0.54, w: 0.09, top: 0.05, bot: 0.05, n: 2.2 },
+  ], { segments: 24, steps: 4 });
   const tA = new THREE.Vector3(0, 1.0, 0.25), tB = new THREE.Vector3(0, 1.33, -0.17);
   // loft +z (hips → shoulders) onto the hip→shoulder direction; the loft's "bot" side ends up as the back
   torso.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), tB.clone().sub(tA).normalize()));
   torso.translate(tA.x, tA.y, tA.z);
-  const torsoC = colorBy(torso, (x, y, z) => (Math.abs(x) > 0.13 && y < 1.28 ? white : jacket));
-  const hump = colorBy(ellipsoid(0.13, 0.08, 0.16, 0, 1.36, 0.02), () => (isCop ? 0x1d3c8f : jacket));
+  // side panels white, a darker kidney belt at the waist, a thin accent stripe down the spine
+  const torsoC = colorBy(torso, (x, y, z) => {
+    if (y < 1.09 && z > 0.12) return dark.getHex();
+    if (Math.abs(x) > 0.13 && y < 1.28) return white;
+    if (Math.abs(x) < 0.022 && y > 1.12 && z > -0.2) return white;
+    return jacket;
+  });
+  // aero hump: long and low, it blends into the back instead of sitting on it
+  const hump = colorBy(ellipsoid(0.105, 0.062, 0.19, 0, 1.335, 0.0, 20, 12), (x) => (Math.abs(x) < 0.022 ? white : isCop ? 0x1d3c8f : jacket));
   // joints (rider-local, origin = ground under the bike centre)
   const H = HIP, N = NECK;
   const legs = {};
+  const sole = 0x121212, bootC = isCop ? 0x111111 : 0xe8e8e8;
+  // leather: main colour, a white racing stripe down the outer side, darker panels inside
+  const suit = (main, stripe, inner) => (t, out) => (out > 0.9 ? stripe : out < -0.6 ? inner : main);
+  const legInner = new THREE.Color(leg).multiplyScalar(0.6).getHex();
   for (const sx of [-1, 1]) {
     const J = [sx * 0.13, H[1], H[2] - 0.01];
+    const knee = [sx * 0.215, 0.84, -0.22], ankle = [sx * 0.19, 0.5, 0.1];
     legs[sx] = mergeGeometries([
-      col(capsule([sx * 0.13, 1.0, 0.24], [sx * 0.21, 0.84, -0.22], 0.078), leg),
-      col(capsule([sx * 0.21, 0.84, -0.22], [sx * 0.19, 0.5, 0.1], 0.062), leg),
-      col(rbox(0.05, 0.03, 0.1, 0.012, sx * 0.255, 0.8, -0.2), white),                    // knee slider
-      col(capsule([sx * 0.19, 0.46, -0.02], [sx * 0.19, 0.47, 0.16], 0.055), 0x121212),  // boot
-      col(capsule([sx * 0.19, 0.5, 0.1], [sx * 0.19, 0.6, 0.06], 0.058), isCop ? 0x111111 : 0xe8e8e8), // boot top
+      limb([sx * 0.13, 1.0, 0.24], knee, PROF.thigh, suit(leg, white, legInner), { side: sx }),
+      limb(knee, ankle, PROF.shin, suit(leg, white, legInner), { side: sx }),
+      col(rbox(0.05, 0.035, 0.1, 0.014, sx * 0.262, 0.8, -0.2), white),                         // knee slider
+      limb([sx * 0.19, 0.52, 0.12], [sx * 0.19, 0.44, -0.1], PROF.boot, (t, out, up) => (up < -0.6 ? sole : t < 0.25 ? bootC : 0x161618), { side: sx }),   // boot + toe
+      limb([sx * 0.19, 0.46, 0.09], [sx * 0.19, 0.64, 0.04], PROF.boot.map(([t, r]) => [t, r * 1.08]), (t) => (t > 0.7 ? 0x161618 : bootC), { side: sx }),   // boot shaft
     ]).translate(-J[0], -J[1], -J[2]);
   }
   const hips = col(ellipsoid(0.17, 0.13, 0.16, 0, 1.02, 0.25), leg).translate(-H[0], -H[1], -H[2]);
@@ -250,28 +353,38 @@ function riderGeometries(jacket, helmet, isCop) {
     col(capsule([0, 1.33, -0.24], [0, 1.4, -0.31], 0.055), dark.getHex()),         // neck
   ]).translate(-H[0], -H[1], -H[2]);
   const hc = new THREE.Color(helmet);
+  const accentC = isCop ? 0x1d3c8f : new THREE.Color(jacket).getHex();
+  // full-face shell: longer than wide, chin bar forward, a swoosh in the suit colour
+  const shell = colorBy(ellipsoid(0.148, 0.152, 0.178, 0, 1.475, -0.345, 28, 20), (x, y, z) => {
+    const fz = z + 0.345, fy = y - 1.475;
+    if (fz < -0.07 && fy > -0.075 && fy < 0.07 && Math.abs(x) < 0.13) return 0x0b0c10;   // gasket behind the visor
+    if (Math.abs(fy - 0.02 - fz * 0.35) < 0.025 && fz > -0.05) return accentC;           // side swoosh
+    if (Math.abs(x) < 0.028 && fy > 0.02) return accentC;                                  // centre stripe
+    if (fy < -0.11) return 0x15161a;                                                         // neck roll
+    return hc.getHex();
+  });
   const head = mergeGeometries([
-    colorBy(ellipsoid(0.15, 0.155, 0.17, 0, 1.47, -0.36, 24, 18), (x, y, z) => {
-      // visor opening at the front, a contrast stripe over the top
-      const fz = z + 0.36, fy = y - 1.47;
-      if (fz < -0.08 && fy > -0.06 && fy < 0.06 && Math.abs(x) < 0.12) return 0x0b0d12;
-      if (Math.abs(x) < 0.03 && fy > 0) return isCop ? 0x1d3c8f : jacket;
-      return hc.getHex();
-    }),
-    col(ellipsoid(0.13, 0.07, 0.1, 0, 1.37, -0.42), hc.clone().multiplyScalar(0.8).getHex()),     // chin bar
-    col(rbox(0.12, 0.03, 0.08, 0.012, 0, 1.6, -0.26), isCop ? 0xffffff : 0x15161a),           // spoiler
+    shell,
+    col(ellipsoid(0.12, 0.075, 0.11, 0, 1.385, -0.43, 20, 12), hc.clone().multiplyScalar(0.85).getHex()),   // chin bar
+    col(rbox(0.06, 0.012, 0.03, 0.005, 0, 1.36, -0.53), 0x2a2c30),                                          // chin vent
+    col(rbox(0.12, 0.03, 0.08, 0.012, 0, 1.615, -0.25), isCop ? 0xffffff : 0x15161a),                       // spoiler
   ]).translate(-N[0], -N[1], -N[2]);
+  // visor: a slice of a slightly larger shell over the eye port (own glossy material)
+  const visor = new THREE.SphereGeometry(1, 24, 10, Math.PI * 1.5 - 0.95, 1.9, 1.2, 0.62).scale(0.153, 0.157, 0.183).translate(0, 1.475, -0.345).translate(-N[0], -N[1], -N[2]);
+  const armInner = new THREE.Color(jacket).multiplyScalar(0.55).getHex();
   const upper = mergeGeometries([
-    col(ellipsoid(0.085, 0.08, 0.085, 0, 0.0, 0), white),                         // shoulder armour
-    col(tube([0, 0, 0], [0, -0.28, 0], 0.064, 0.054, 14), jacket),
-    col(ellipsoid(0.055, 0.035, 0.055, 0, -0.29, 0.015), white),                   // elbow puck
+    col(ellipsoid(0.088, 0.082, 0.088, 0, 0.0, 0), white),                                         // shoulder armour
+    limb([0, 0, 0], [0, -0.29, 0], PROF.upper, suit(jacket, white, armInner)),
+    col(ellipsoid(0.056, 0.036, 0.056, 0, -0.29, 0.016), white),                                  // elbow puck
   ]);
+  const glove = 0x141414;
   const fore = mergeGeometries([
-    col(tube([0, 0, 0], [0, -0.26, 0], 0.054, 0.043, 14), jacket),
-    col(tube([0, -0.2, 0], [0, -0.27, 0], 0.05, 0.05, 14), 0x141414),              // gauntlet
-    col(ellipsoid(0.048, 0.06, 0.045, 0, -0.32, -0.01), 0x141414),                 // glove
+    limb([0, 0, 0], [0, -0.26, 0], PROF.fore, (t) => (t > 0.72 ? glove : jacket)),
+    col(ellipsoid(0.05, 0.062, 0.046, 0, -0.315, -0.01), glove),                                   // hand
+    col(rbox(0.07, 0.03, 0.035, 0.01, 0, -0.3, -0.035), 0x3a3d42),                                // knuckle armour
+    col(capsule([0.02, -0.3, -0.02], [0.03, -0.36, -0.05], 0.016), glove),                        // thumb
   ]);
-  return { body, hips, legs, head, upper, fore };
+  return { body, hips, legs, head, visor, upper, fore };
 }
 
 // ---------- weapons (hang along -y from the hand) ----------
@@ -321,10 +434,15 @@ function sharedMaterials(quality) {
       : new THREE.MeshStandardMaterial({ color: 0x3a4652, roughness: 0.1, transparent: true, opacity: 0.6 }),
     lights: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2.2, 2.2, 2.2) }),
     weapon: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }),
-    rider: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.08 }),
+    // leather: a soft sheen at grazing angles on high quality
+    rider: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.05, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.5, 0.5, 0.52) })
+      : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.08 }),
     helmet: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.08 })
       : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.15 }),
     blob: new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }),
+    // dark mirrored visor: reflects the sky
+    visor: hi ? new THREE.MeshPhysicalMaterial({ color: 0x15171c, metalness: 0.85, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6 })
+      : new THREE.MeshStandardMaterial({ color: 0x1a1c22, metalness: 0.8, roughness: 0.12 }),
   };
   for (const m of Object.values(mats)) if (m && m.isMaterial) m.userData.shared = true;
   return mats;
@@ -400,7 +518,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   chest.add(new THREE.Mesh(rg.body, M.rider));
   const head = new THREE.Group();
   head.position.set(NECK[0] - HIP[0], NECK[1] - HIP[1], NECK[2] - HIP[2]);
-  head.add(new THREE.Mesh(rg.head, M.helmet));
+  head.add(new THREE.Mesh(rg.head, M.helmet), new THREE.Mesh(rg.visor, M.visor));
   chest.add(head);
   const arms = {};
   for (const side of [-1, 1]) {
@@ -655,7 +773,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   function dispose() {
-    rg.body.dispose(); rg.hips.dispose(); rg.head.dispose(); rg.legs[-1].dispose(); rg.legs[1].dispose();
+    rg.body.dispose(); rg.hips.dispose(); rg.head.dispose(); rg.visor.dispose(); rg.legs[-1].dispose(); rg.legs[1].dispose();
     for (const s of [-1, 1]) arms[s].shoulder.traverse((o) => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });
     paint.dispose();
     flame.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
