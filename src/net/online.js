@@ -7,6 +7,9 @@ export const PROTOCOL = 1;
 export const MAX_PLAYERS = 6;
 export const HUMAN_COLORS = [0xf5f5f5, 0xffd23f, 0x35c6d8, 0xff6fb5, 0x9be15d, 0xff8a3d];
 export const SEND_HZ = 15;
+export const EMOTES = ['👊 Komm her!', '😂', '🔥 Zu langsam!', '👋 Bis gleich!'];
+// what computer rivals shout after a hit on you (offline flavour)
+export const TAUNTS = ['Zu langsam!', 'Bleib liegen!', 'Das war meins!', 'Aus dem Weg!', 'Schon müde?', 'Nächstes Mal!'];
 
 // cfg: { trackId, seed, level, humans: [{ id, name, bikeId }] } — id 0 is the host.
 export function buildOnlineRace(cfg, localId, role) {

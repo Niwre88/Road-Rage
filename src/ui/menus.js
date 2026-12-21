@@ -273,7 +273,7 @@ export function createMenus(root, device) {
       </div>`, on, 'dim');
   }
 
-  function onlineResults(race, isHost, on) {
+  function onlineResults(race, isHost, on, watching) {
     const st = race.standings();
     const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
     const me = race.player;
@@ -281,18 +281,20 @@ export function createMenus(root, device) {
     const rows = st.map((r, i) => {
       const gap = Math.max(0, race.finishS - r.s);
       const t = r.finished ? fmt(r.finishTime) : `noch ${Math.round(gap)} m`;
-      return `<tr class="${r === me ? 'me' : ''}"><td>${i + 1}.</td><td><i class="dot" style="background:${hex(r.color)}"></i>${esc(r.name)}${r.human ? ' 👤' : ''}</td><td>${esc(r.bike.name)}</td><td>${t}</td></tr>`;
+      return `<tr class="${r === me ? 'me' : ''} ${r === watching ? 'watch' : ''}"><td>${i + 1}.</td><td><i class="dot" style="background:${hex(r.color)}"></i>${esc(r.name)}${r.human ? ' 👤' : ''}</td><td>${t}</td></tr>`;
     }).join('');
+    const stillRacing = race.riders.some((r) => !r.finished && r !== me);
     show(`
-      <div class="screen results">
+      <div class="screen results online-results">
         <h1 class="${place <= 3 ? 'good' : ''}">${race.result?.busted ? 'VERHAFTET!' : place + '. PLATZ'}</h1>
-        <p class="sub">${esc(race.trackDef.name)} · Online-Rennen</p>
+        <p class="sub">${esc(race.trackDef.name)} · Online-Rennen${watching ? ` · 👁 du schaust <b>${esc(watching.name)}</b> zu` : ''}</p>
         <table class="standings">${rows}</table>
         <div class="menu-buttons row">
-          ${isHost ? '<button class="btn primary big" data-action="lobby">Zurück zur Lobby</button>' : '<p class="hint wait">Warte auf den Host …</p>'}
+          ${isHost ? '<button class="btn primary" data-action="again">Nochmal!</button><button class="btn" data-action="lobby">Lobby</button>' : '<p class="hint wait">Warte auf den Host …</p>'}
+          ${stillRacing ? '<button class="btn" data-action="watch">👁 Zuschauen</button>' : ''}
           <button class="btn" data-action="leave">Verlassen</button>
         </div>
-      </div>`, on, 'dim');
+      </div>`, on, 'side');
   }
 
   return { title, tracks, garage, settings, help, pause, results, confirm, notice, online, lobby, onlineResults, hide, el };

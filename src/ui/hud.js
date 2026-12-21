@@ -22,6 +22,10 @@ export function createHud(root, device) {
       <div class="bar rival"><label class="rival-name">–</label><i class="rhp"></i></div>
     </div>`;
   root.appendChild(el);
+  const bubbleLayer = document.createElement('div');
+  bubbleLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+  root.appendChild(bubbleLayer);
+  const bubbles = [];
   const $ = (s) => el.querySelector(s);
   const placeB = $('.hud-place b'), placeN = $('.hud-place span'), time = $('.hud-time'), dist = $('.hud-dist');
   const trackEl = $('.hud-track'), msg = $('.hud-msg'), cop = $('.hud-cop'), weapon = $('.hud-weapon');
@@ -166,5 +170,26 @@ export function createHud(root, device) {
       if (drawT <= 0) { drawT = 1 / 40; drawDash(race); }
     },
     resize: sizeCanvas,
+    // speech bubbles that follow a rider on screen
+    bubble(rider, text, dur = 2.2) {
+      const old = bubbles.find((b) => b.rider === rider);
+      if (old) { old.el.remove(); bubbles.splice(bubbles.indexOf(old), 1); }
+      const b = document.createElement('div');
+      b.className = 'bubble';
+      b.textContent = text;
+      bubbleLayer.appendChild(b);
+      bubbles.push({ rider, el: b, t: dur });
+    },
+    updateBubbles(dt, project) {
+      for (let i = bubbles.length - 1; i >= 0; i--) {
+        const b = bubbles[i];
+        b.t -= dt;
+        const pos = project(b.rider);
+        if (b.t <= 0) { b.el.remove(); bubbles.splice(i, 1); continue; }
+        if (!pos) { b.el.style.opacity = '0'; continue; }
+        b.el.style.opacity = b.t < 0.3 ? String(b.t / 0.3) : '1';
+        b.el.style.transform = `translate(${pos.x}px, ${pos.y}px) translate(-50%, -100%) scale(${Math.max(0.6, Math.min(1.1, pos.scale))})`;
+      }
+    },
   };
 }

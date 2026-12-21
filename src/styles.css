@@ -278,3 +278,18 @@ kbd { display: inline-block; min-width: 26px; text-align: center; padding: 3px 7
 .hint.wait { animation: pulse 1.6s infinite ease-in-out; }
 @keyframes pulse { 50% { opacity: .3; } }
 @media (max-width: 560px) { .online-split { grid-template-columns: 1fr; } .room-code b { font-size: 36px; } }
+
+/* online results sit at the side so the race stays visible for spectating */
+.menus.side { background: linear-gradient(90deg, rgba(8,10,14,.82) 0, rgba(8,10,14,.6) 420px, transparent 560px); justify-content: flex-start !important; }
+.menus.side .screen.online-results { width: min(420px, 100%); margin: 0; padding: 18px; align-items: stretch; text-align: left; }
+.menus.side .online-results h1 { font-size: clamp(30px, 6vw, 52px); }
+.standings tr.watch td { background: rgba(53,198,216,.18); }
+@media (max-height: 500px) { .menus.side .standings td { padding: 2px 6px; font-size: 12px; } }
+/* emotes */
+.race-buttons .rb-online, .race-buttons .emote-row { display: none; }
+.race-buttons.online .rb-online { display: block; }
+.race-buttons.online.emotes-open .emote-row { display: flex; }
+.emote-row { gap: 6px; flex-wrap: wrap; max-width: 60vw; }
+.emote-row button { width: auto !important; padding: 0 10px; font-size: 14px !important; font-weight: 700; color: #fff; }
+.bubble { position: absolute; left: 0; top: 0; pointer-events: none; padding: 5px 10px; border-radius: 12px; background: rgba(255,255,255,.92); color: #111; font-weight: 800; font-size: 14px; white-space: nowrap; transform-origin: 50% 100%; box-shadow: 0 4px 14px rgba(0,0,0,.35); transition: opacity .25s; }
+.bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(255,255,255,.92); }

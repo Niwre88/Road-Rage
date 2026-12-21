@@ -167,11 +167,12 @@ export function createRenderer(canvas, device) {
     return best === null ? null : best - (r.yaw || 0);
   }
 
+  const projV = new THREE.Vector3();
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpV = new THREE.Vector3();
-  function sync(race, dt, view = 'chase') {
+  function sync(race, dt, view = 'chase', focus = null) {
     if (!world || world.race !== race) return;
     const track = race.track;
-    const p = race.player;
+    const p = focus || race.player;
     world.player = p;
     const cockpit = view === 'cockpit';
     // bikes
@@ -279,6 +280,18 @@ export function createRenderer(canvas, device) {
     renderer, camera, setRace, sync, render, resize, quality,
     get scene() { return scene; },
     get perf() { return { frameAvg, resScale }; },
+    // screen position above a rider's head (for speech bubbles), or null when off screen
+    project(r) {
+      if (!world) return null;
+      const b = world.bikes.get(r) || world.cops.get(r);
+      if (!b || !b.root.visible) return null;
+      projV.set(0, 2.15, 0);
+      b.root.localToWorld(projV);
+      const dist = projV.distanceTo(camera.position);
+      projV.project(camera);
+      if (projV.z > 1 || Math.abs(projV.x) > 1.1 || Math.abs(projV.y) > 1.1 || dist > 90) return null;
+      return { x: (projV.x * 0.5 + 0.5) * canvas.clientWidth, y: (-projV.y * 0.5 + 0.5) * canvas.clientHeight, scale: 14 / Math.max(6, dist) };
+    },
     shake(v) { if (world) world.shake = Math.max(world.shake, v); },
     puff(kind, race, rider) { if (world) world.particles.emit(kind, race.track, rider); },
     dispose() { disposeWorld(); if (post) { post.dispose(); post = null; } },

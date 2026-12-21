@@ -10,7 +10,7 @@ import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menus.js';
 import { WEAPON_NAMES, WEAPON_ICONS, WEAPONS } from './game/combat.js';
-import { buildOnlineRace, HUMAN_COLORS, SEND_HZ, normalizeCode } from './net/online.js';
+import { buildOnlineRace, HUMAN_COLORS, SEND_HZ, normalizeCode, EMOTES, TAUNTS } from './net/online.js';
 
 const FIXED = 1 / 60;
 const IDLE = { throttle: 0, brake: 0, steer: 0, punch: 0 };
@@ -45,12 +45,16 @@ audio.mute(!save.settings.sound);
 // top-right buttons during the race (touch: pause + camera)
 const raceButtons = document.createElement('div');
 raceButtons.className = 'race-buttons';
-raceButtons.innerHTML = '<button data-b="cam" aria-label="Kamera">🎥</button><button data-b="pause" aria-label="Pause">⏸</button>';
+raceButtons.innerHTML = '<button data-b="cam" aria-label="Kamera">🎥</button><button data-b="pause" aria-label="Pause">⏸</button>'
+  + '<button data-b="emotes" class="rb-online" aria-label="Sprüche">💬</button><div class="emote-row">'
+  + EMOTES.map((e, i) => `<button data-b="emote" data-i="${i}">${e}</button>`).join('') + '</div>';
 uiRoot.appendChild(raceButtons);
 raceButtons.addEventListener('click', (e) => {
   const b = e.target.closest('[data-b]');
   if (!b) return;
   if (b.dataset.b === 'pause') pauseGame();
+  else if (b.dataset.b === 'emotes') raceButtons.classList.toggle('emotes-open');
+  else if (b.dataset.b === 'emote') { sendEmote(+b.dataset.i); raceButtons.classList.remove('emotes-open'); }
   else toggleView();
 });
 
@@ -178,6 +182,9 @@ async function launchRace(r) {
   input.setLayout(save.settings.touchLayout);
   input.enableTilt(device.touch && save.settings.touchLayout === 'tilt');
   raceButtons.classList.add('on');
+  raceButtons.classList.toggle('online', !!r.online);
+  raceButtons.classList.remove('emotes-open');
+  spectate = null;
   audio.unlock();
   return true;
 }
@@ -324,6 +331,7 @@ function hostMessage(id, m) {
   else if (m.t === 'kick' && r && r.puppet) race.netKick(r, m.side > 0 ? 1 : -1);
   else if (m.t === 'pick' && race && race.online && Number.isInteger(m.i)) race.netPick(m.i);
   else if (m.t === 'ready') { net.ready.add(id); maybeGo(); }
+  else if (m.t === 'emote' && Number.isInteger(m.e) && EMOTES[m.e]) { showEmote(id, m.e); net.link.broadcast({ t: 'emote', id, e: m.e }); }
 }
 function clientMessage(m) {
   if (!net) return;
@@ -339,6 +347,7 @@ function clientMessage(m) {
     case 'snap': if (live) race.applySnapshot(m); break;
     case 'hit': if (live) race.applyNetHit(m); break;
     case 'back': backToLobby(); break;
+    case 'emote': if (live && Number.isInteger(m.e) && EMOTES[m.e] && m.id !== net.myId) showEmote(m.id, m.e); break;
   }
 }
 
@@ -423,6 +432,26 @@ function onlineLost(why) {
   goMenu();
   menus.notice(why, { ok: () => { click(); showTitle(); } });
 }
+// ---------- emotes & taunts ----------
+let emoteCooldown = 0;
+function sendEmote(i) {
+  if (!net || !race || !race.online || !EMOTES[i] || performance.now() < emoteCooldown) return;
+  emoteCooldown = performance.now() + 1200;
+  showEmote(net.myId, i);
+  if (net.role === 'host') net.link.broadcast({ t: 'emote', id: net.myId, e: i });
+  else net.link.send({ t: 'emote', e: i });
+}
+function showEmote(id, i) {
+  const r = race && race.byId(id);
+  if (!r) return;
+  hud.bubble(r, EMOTES[i], 2.4);
+  audio.sfx('emote');
+}
+function taunt(r) {
+  if (!r || r.isPlayer || r.isCop || r.human) return;
+  hud.bubble(r, TAUNTS[Math.floor(Math.random() * TAUNTS.length)], 2);
+}
+
 function askLeaveOnline() {
   input.setEnabled(false);
   menus.confirm(net && net.role === 'host' ? 'Rennen verlassen? Der Raum wird für alle geschlossen.' : 'Online-Rennen verlassen?', {
@@ -500,7 +529,7 @@ function showResults() {
 function goMenuTracks() { goMenu(); showTracks(); }
 
 // Online: the race keeps running behind the results (others may still be riding), so refresh the table.
-let resultsFinished = 0;
+let resultsFinished = 0, spectate = null;
 function showOnlineResults() {
   resultsFinished = race.riders.filter((r) => r.finished).length;
   mode = 'result';
@@ -508,10 +537,20 @@ function showOnlineResults() {
   hud.show(false);
   raceButtons.classList.remove('on');
   audio.silenceEngines();
+  // watch someone who is still racing
+  const racing = race.riders.filter((r) => r.human && !r.finished && r !== race.player);
+  if (!spectate || spectate.finished || !racing.includes(spectate)) spectate = racing[0] || null;
   menus.onlineResults(race, net && net.role === 'host', {
     lobby: () => { click(); hostBackToLobby(); },
+    again: () => { click(); if (net && net.role === 'host') hostStart(); },
     leave: () => { click(); leaveOnline(); },
-  });
+    watch: () => {
+      click();
+      const list = race.riders.filter((r) => !r.finished && r !== race.player);
+      spectate = list.length ? list[(list.indexOf(spectate) + 1) % list.length] : null;
+      showOnlineResults();
+    },
+  }, spectate);
 }
 
 // ---------- race events → sound, HUD, effects ----------
@@ -531,6 +570,7 @@ function handleEvents() {
         }
         if (e.target === p) { gfx.shake(e.kick ? 0.9 : WEAPONS[e.weapon]?.heavy ? 1.0 : 0.7); hud.el.classList.add('hurt'); setTimeout(() => hud.el.classList.remove('hurt'), 180); input.buzz(40, 0.8); }
         if (e.attacker === p) input.buzz(18, 0.4);
+        if (e.target === p && (e.knockedOut || Math.random() < 0.12)) taunt(e.attacker);
         if (e.attacker === p && e.kick && !e.knockedOut && e.target.state === 'crash') hud.message(`Abgedrängt! ${e.target.name}`, 'ko', 1.3);
         if (e.attacker === p && e.knockedOut) { hud.message(`K.O.! ${e.target.name}`, 'ko', 1.4); audio.sfx('knockout'); }
         if (e.attacker === p && e.weaponTaken) setTimeout(() => hud.message(`${WEAPON_ICONS[e.weaponTaken] || ''} ${WEAPON_NAMES[e.weaponTaken]} erbeutet!`, 'loot', 1.6), e.knockedOut ? 700 : 0);
@@ -580,19 +620,29 @@ function frame(now) {
     if (a === 'pause') { if (mode === 'race') pauseGame(); else if (mode === 'paused') resumeGame(); }
     if (a === 'camera' && (mode === 'race' || mode === 'paused')) toggleView();
     if (a === 'mute') { save.settings.sound = !save.settings.sound; audio.mute(!save.settings.sound); persist(); }
+    if (a.startsWith('emote') && mode === 'race' && race.online) sendEmote(+a.slice(5) - 1);
   }
 
+  if (!bgWorker) simStep(dt);
+  hud.updateBubbles(dt, (r) => gfx.project(r));
+  const watching = mode === 'result' && race.online && spectate ? spectate : null;
+  gfx.sync(race, mode === 'paused' ? 0 : dt, demo || watching ? 'chase' : save.settings.view, watching);
+  gfx.render(dt);
+}
+
+// Simulation + network for one frame (also driven by a worker timer while an online race runs in a hidden tab).
+function simStep(dt, maxSteps = 4) {
   throttle.bump -= dt; throttle.scrape -= dt;
   const online = race.online && net && net.inRace;
   if (mode === 'race' || (mode === 'result' && online) || (mode === 'menu' || mode === 'result' || mode === 'lobby') && demo) {
     acc += dt;
     let steps = 0;
-    while (acc >= FIXED && steps < 4) {
+    while (acc >= FIXED && steps < maxSteps) {
       const inp = demo ? aiInput(race.player, race, FIXED) : input.state(FIXED);
       race.step(FIXED, inp);
       acc -= FIXED; steps++;
     }
-    if (steps === 4) acc = 0;
+    if (steps === maxSteps) acc = 0;
     if (!demo && mode === 'race') watchPerf(dt);
     if (online) netTick(dt);
     if (demo) {
@@ -614,13 +664,42 @@ function frame(now) {
       if (resultTimer > 0) { resultTimer -= dt; if (resultTimer <= 0) showResults(); }
     }
   }
-  gfx.sync(race, mode === 'paused' ? 0 : dt, demo ? 'chase' : save.settings.view);
-  gfx.render(dt);
 }
+
+// Browsers stop animation frames in background tabs. In an online race a worker timer keeps the
+// simulation (and the snapshots everyone else depends on) running until the tab is visible again.
+let bgWorker = null, bgLast = 0;
+function startBackgroundLoop() {
+  if (bgWorker || !race || !race.online) return;
+  try {
+    bgWorker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33);'], { type: 'text/javascript' })));
+  } catch { bgWorker = null; return; }
+  bgLast = performance.now();
+  bgWorker.onmessage = () => {
+    const now = performance.now();
+    const dt = Math.min(0.25, (now - bgLast) / 1000);
+    bgLast = now;
+    if (race && race.online && net && net.inRace) simStep(dt, 16);
+  };
+}
+function stopBackgroundLoop() {
+  if (!bgWorker) return;
+  bgWorker.terminate();
+  bgWorker = null;
+  last = performance.now();
+}
+
 
 window.addEventListener('resize', () => { gfx.resize(); hud.resize(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (!race?.online) pauseGame(); audio.suspend(); }
+  if (document.hidden) {
+    if (!race?.online) pauseGame();
+    else if (net && net.inRace) startBackgroundLoop();
+    audio.suspend();
+  } else {
+    stopBackgroundLoop();
+    if (mode === 'race') audio.resume();
+  }
 });
 window.addEventListener('pagehide', persist);
 // first gesture unlocks audio (iOS)
