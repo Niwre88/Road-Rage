@@ -46,8 +46,9 @@ const sstep = (a, b, t) => { const x = clamp01((t - a) / (b - a)); return x * x 
 
 // Road surface: 15 m wide (u 0..1), 12 m long per repeat (v). Returns { map, normalMap, roughnessMap }.
 // Lanes: oncoming 2 | yellow double centre | 2 same direction. White edge lines, dashed lane lines.
-export function asphaltTexture(renderer, halfWidth = 7.5, S = 1024) {
-  return cached('asphalt' + halfWidth + ':' + S, () => {
+// centre: 'yellow' (double yellow) or 'white' (European double solid white).
+export function asphaltTexture(renderer, halfWidth = 7.5, S = 1024, centre = 'yellow') {
+  return cached('asphalt' + halfWidth + ':' + S + centre, () => {
     const grain = blurField(whiteField(S, 11), S, 1);
     const fine = whiteField(S, 12);
     const macro = fbmField(S, 4, 6, 13);
@@ -85,7 +86,7 @@ export function asphaltTexture(renderer, halfWidth = 7.5, S = 1024) {
           const yl = Math.max(lineCov(lat, -0.13, 0.11), lineCov(lat, 0.13, 0.11));
           const dashOn = along % 12 > 1.2 && along % 12 < 4.2 ? 1 : 0;
           paint = Math.max(paint, Math.max(lineCov(lat, -halfWidth / 2, 0.13), lineCov(lat, halfWidth / 2, 0.13)) * dashOn);
-          yellow = yl;
+          if (centre === 'white') paint = Math.max(paint, yl); else yellow = yl;
           const worn = sstep(0.25, 0.55, wear[i] * 0.7 + grain[i] * 0.5) * (0.75 + 0.25 * macro[i]);
           paint *= worn; yellow *= worn;
           r = r * (1 - paint) + 0.86 * paint; g = g * (1 - paint) + 0.86 * paint; b = b * (1 - paint) + 0.84 * paint;

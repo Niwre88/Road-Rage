@@ -169,7 +169,8 @@ export function createTerrainModel(track, theme, seed, quality = 'high') {
 
 export function buildRoad(track, theme, terrain, renderer, quality) {
   const group = new THREE.Group();
-  const asphalt = asphaltTexture(renderer, track.halfWidth, quality === 'high' ? 1024 : 512);
+  // yellow centre lines on the desert and coast roads, white European markings elsewhere
+  const asphalt = asphaltTexture(renderer, track.halfWidth, quality === 'high' ? 1024 : 512, theme.mesas || theme.id === 'coast' ? 'yellow' : 'white');
   const grass = grassTexture(renderer, theme);
   const dirt = dirtTexture(renderer, theme);
   const rock = rockTexture(renderer, theme);

@@ -422,11 +422,25 @@ export function createRenderer(canvas, device) {
 
   // dynamic resolution
   let frameAvg = 16, adjustT = 0;
+  const sunV = new THREE.Vector3(), sunTint = new THREE.Color();
   function render(dt = 1 / 60) {
     if (!scene) return;
     if (post) {
       const p = world.player;
       post.update(dt, p ? Math.max(0, (p.speed - 30) / 45) : 0, p && p.hitFlash > 0 ? p.hitFlash * 1.2 : 0);
+      // sun shafts + lens ghosts when the sun is on screen
+      const th = world.theme;
+      if (th && world.sky && th.sunDisk > 0 && !th.night && !th.fogDense) {
+        sunV.copy(world.sky.sunDir).multiplyScalar(1000).add(camera.position).project(camera);
+        const edge = Math.max(Math.abs(sunV.x), Math.abs(sunV.y));
+        const vis = sunV.z < 1 ? (1 - Math.min(1, Math.max(0, (edge - 1.0) / 0.35))) * Math.min(1, th.sunDisk) * (th.wet ? 0.3 : 1) : 0;
+        post.setSun(sunV.x * 0.5 + 0.5, sunV.y * 0.5 + 0.5, vis, sunTint.set(th.sun.color));
+      } else post.setSun(0.5, 0.5, 0);
+      // heat shimmer over the desert road on clear days
+      if (th && th.mesas && !th.night && !th.wet && !th.fogDense) {
+        camera.getWorldDirection(sunV); sunV.y = 0; sunV.normalize().multiplyScalar(2000).add(camera.position).project(camera);
+        post.setHeat(0.9, sunV.y * 0.5 + 0.5);
+      } else post.setHeat(0, 0.5);
       post.render(dt);
     } else renderer.render(scene, camera);
     frameAvg += (dt * 1000 - frameAvg) * 0.05;
