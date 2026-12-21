@@ -441,8 +441,10 @@ export class Race {
   }
 
   resolveKickHit(r, all) {
-    const hit = resolveKick(r, r.kickSide, all, this.rng);
+    const hit = resolveKick(r, r.kickSide, all, this.rng, { dodge: this.dodge });
     if (!hit) return;
+    if (hit.miss) { this.emit('miss', { attacker: r, target: hit.target }); return; }
+    r.kickSide = hit.side;
     this.emit('hit', { attacker: r, ...hit });
     if (hit.crashed) this.emit('crash', { rider: hit.target, cause: 'kick' });
     if (this.net === 'host') {
@@ -471,9 +473,14 @@ export class Race {
     r.kickT = KICK_TIME; r.kickWind = KICK_WINDUP; r.kickSide = side; r.kickStarted = true;
   }
 
+  // computer riders swinging at a person miss this often (35 % on level 1 … 15 % on level 5)
+  get dodge() { return Math.max(0.12, 0.35 - 0.05 * (this.level - 1)); }
+
   resolveHit(r, all) {
-    const hit = resolvePunch(r, r.punchSide, all, this.rng);
+    const hit = resolvePunch(r, r.punchSide, all, this.rng, { dodge: this.dodge });
     if (!hit) return;
+    if (hit.miss) { this.emit('miss', { attacker: r, target: hit.target }); return; }
+    r.punchSide = hit.side;   // aim assist may have turned the swing
     this.emit('hit', { attacker: r, ...hit });
     if (this.net === 'host') {
       if (hit.target.puppet) hit.target.netLockT = 0.6;

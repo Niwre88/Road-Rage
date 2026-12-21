@@ -10,7 +10,7 @@ import { createPadNav } from './input/padnav.js';
 import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menus.js';
-import { WEAPON_NAMES, WEAPON_ICONS, WEAPONS } from './game/combat.js';
+import { WEAPON_NAMES, WEAPON_ICONS, WEAPONS, aimAt } from './game/combat.js';
 import { pickWeather, weatherOf } from './game/weather.js';
 import { Recorder, Replay } from './game/replay.js';
 import { buildOnlineRace, HUMAN_COLORS, SEND_HZ, normalizeCode, EMOTES, TAUNTS } from './net/online.js';
@@ -121,6 +121,7 @@ let acc = 0;
 let resultTimer = 0;
 let recorder = null, replay = null, replayBack = null, ghostRec = null;
 const GHOST_HZ = 5;
+let nitroSeen = 0, nitroFullSaid = false;
 const ghostKey = (trackId, level) => 'roadrage-ghost:' + bestKey(trackId, level);
 // ghosts recorded on an older road layout would ride through the fields: drop them
 try {
@@ -737,8 +738,20 @@ function handleEvents() {
   for (const e of race.drainEvents()) {
     switch (e.type) {
       case 'count': if (e.n > 0) { hud.message(String(e.n), 'big count', 0.9); audio.sfx('count'); } break;
-      case 'go': hud.message('LOS!', 'big go', 1.0); audio.sfx('go'); input.setEnabled(true); break;
+      case 'go':
+        hud.message('LOS!', 'big go', 1.0); audio.sfx('go'); input.setEnabled(true);
+        nitroFullSaid = false;
+        if (save.stats.races < 3 && !race.online) {   // first races: explain the basics
+          const k = device.touch;
+          const hints = [
+            [2.2, k ? '👊 Gegner neben dir? Die 👊-Tasten schlagen – das Zeichen 👊 zeigt, wen du triffst.' : '👊 Gegner neben dir? ← / → schlagen, ↑ / ↓ treten. 👊 über einem Gegner = in Reichweite.'],
+            [8.5, k ? '⚡ Nitro: ⚡-Taste halten. Füllt sich von selbst, durch Treffer, K.O.s und blaue Kanister.' : '⚡ Nitro: Shift halten. Füllt sich von selbst, durch Treffer, K.O.s und blaue Kanister.'],
+          ];
+          for (const [t, text] of hints) setTimeout(() => { if (mode === 'race') hud.message(text, 'hint', 4.5); }, t * 1000);
+        }
+        break;
       case 'swing': if (near(e.rider)) audio.sfx('swing'); break;
+      case 'miss': if (e.target === p && Math.random() < 0.3) hud.bubble(e.attacker, 'Daneben!', 1.0); break;
       case 'kickSwing': if (near(e.rider)) audio.sfx('kickSwing'); break;
       case 'hit':
         if (near(e.target)) {
@@ -808,6 +821,20 @@ function frame(now) {
   }
   if (!bgWorker) simStep(dt);
   hud.updateBubbles(dt, (r) => gfx.project(r));
+  {
+    const p = race.player;
+    const aim = mode === 'race' && !demo && p.state === 'ride' && race.countdown <= 0
+      ? aimAt(p, 1, race.police.length ? [...race.riders, ...race.police] : race.riders) : null;
+    hud.updateAim(aim && { rider: aim.target, side: aim.side }, (r) => gfx.project(r));
+    // nitro: glow when it fills up noticeably, and say once per race when the tank is full
+    const n = p.nitro || 0;
+    if (n - nitroSeen > 0.08) { hud.el.querySelector('.bar.nitro').classList.remove('gain'); void hud.el.offsetWidth; hud.el.querySelector('.bar.nitro').classList.add('gain'); }
+    if (mode === 'race' && n > 0.98 && !nitroFullSaid && !p.boost && save.stats.races < 5) {
+      nitroFullSaid = true;
+      hud.message(`⚡ Nitro voll – ${device.touch ? '⚡-Taste' : 'Shift'} halten!`, 'loot', 1.8);
+    }
+    nitroSeen = n;
+  }
   const watching = mode === 'result' && race.online && spectate ? spectate : null;
   gfx.sync(race, mode === 'paused' ? 0 : dt, demo || watching ? 'chase' : save.settings.view, watching);
   gfx.render(dt);

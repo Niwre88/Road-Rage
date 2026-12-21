@@ -16,7 +16,7 @@ export function createHud(root, device) {
     <div class="hud-bars hud-bars-left">
       <div class="bar"><label>DU</label><i class="hp"></i></div>
       <div class="bar"><label>BIKE</label><i class="dmg"></i></div>
-      <div class="bar nitro"><label>NITRO</label><i class="nos"></i></div>
+      <div class="bar nitro"><label>NITRO <em>${device.touch ? '⚡' : 'Shift'}</em></label><i class="nos"></i></div>
     </div>
     <div class="hud-bars hud-bars-right">
       <div class="bar rival"><label class="rival-name">–</label><i class="rhp"></i></div>
@@ -26,6 +26,11 @@ export function createHud(root, device) {
   bubbleLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
   root.appendChild(bubbleLayer);
   const bubbles = [];
+  // marker over the rider your next punch would hit
+  const aim = document.createElement('div');
+  aim.className = 'aim-mark';
+  let aimSide = 0;
+  bubbleLayer.appendChild(aim);
   const $ = (s) => el.querySelector(s);
   const placeB = $('.hud-place b'), placeN = $('.hud-place span'), time = $('.hud-time'), dist = $('.hud-dist');
   const trackEl = $('.hud-track'), msg = $('.hud-msg'), cop = $('.hud-cop'), weapon = $('.hud-weapon');
@@ -179,6 +184,14 @@ export function createHud(root, device) {
       b.textContent = text;
       bubbleLayer.appendChild(b);
       bubbles.push({ rider, el: b, t: dur });
+    },
+    // target: { rider, side } or null; project: rider → screen position
+    updateAim(target, project) {
+      const pos = target && project(target.rider);
+      aim.classList.toggle('on', !!pos);
+      if (!pos) return;
+      if (target.side !== aimSide) { aimSide = target.side; aim.textContent = aimSide < 0 ? '←👊' : '👊→'; }
+      aim.style.transform = `translate(${pos.x}px, ${pos.y}px) translate(-50%, -100%) scale(${Math.max(0.7, Math.min(1.2, pos.scale))})`;
     },
     updateBubbles(dt, project) {
       for (let i = bubbles.length - 1; i >= 0; i--) {

@@ -5,6 +5,7 @@ export const PUNCH_TIME = 0.38;     // s of the whole punch animation
 export const OFFROAD_MARGIN = 1.0;  // m beyond the asphalt edge before it counts as off-road
 export const KICK_WINDUP = 0.16, KICK_TIME = 0.46;
 export const NITRO_USE = 0.42;      // tank per second
+export const NITRO_REGEN = 1 / 40;  // a full tank by itself in 40 s (hits, K.O.s and cans add more)
 export const NITRO_TOP = 1.22, NITRO_ACCEL = 1.0;
 const CENTRIFUGAL = 0.5;
 const GEAR_STEPS = [0, 0.16, 0.31, 0.47, 0.63, 0.8];
@@ -18,7 +19,7 @@ export function createRider({ id, name, bike, s = 0, x = 0, isPlayer = false, co
     weapon: null,
     punchT: 0, punchSide: 0, punchCooldown: 0, punchWind: 0, punchReady: false,
     kickT: 0, kickSide: 0, kickCooldown: 0, kickWind: 0, kickReady: false,
-    nitro: 0.3, boost: false, grip: 1,
+    nitro: 0.5, boost: false, grip: 1,
     bikeDamage: 0, offroad: false,
     finished: false, finishTime: 0, place: 0, knockouts: 0,
     throttle: 0, brake: 0, steer: 0, gear: 1, rpm: 0,
@@ -61,6 +62,7 @@ export function stepRider(r, input, track, dt) {
   // Nitro: burns the tank while held, more top speed and a shove of acceleration.
   r.boost = !!input.nitro && r.nitro > 0.02 && r.state === 'ride' && !r.offroad;
   if (r.boost) r.nitro = Math.max(0, r.nitro - NITRO_USE * dt);
+  else if (r.state === 'ride') r.nitro = Math.min(1, r.nitro + NITRO_REGEN * dt);   // refills slowly by itself
   const top = topSpeedOf(r);
   const tune = r.tune || { engine: 0, brakes: 0, tyres: 0 };
   const grip = (r.grip ?? 1) * (1 + tune.tyres * 0.04);

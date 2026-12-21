@@ -331,3 +331,13 @@ kbd { display: inline-block; min-width: 26px; text-align: center; padding: 3px 7
 /* gamepad menu highlight */
 .padfocus { outline: 3px solid #ffd23f !important; outline-offset: 3px; box-shadow: 0 0 0 6px rgba(255, 210, 63, 0.25), 0 0 24px rgba(255, 210, 63, 0.45) !important; }
 .install-btn { border-color: rgba(120, 200, 255, 0.5) !important; }
+
+/* punch target marker */
+.aim-mark { position: absolute; left: 0; top: 0; pointer-events: none; font-size: 22px; font-weight: 900; color: #ffd23f; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .12s; filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); transform-origin: 50% 100%; }
+.aim-mark.on { opacity: 1; }
+.bar label em { font-style: normal; opacity: .6; font-size: .85em; margin-left: 3px; }
+.bar.nitro.gain { animation: nitroGain .5s ease-out; }
+@keyframes nitroGain { 0% { box-shadow: 0 0 0 rgba(90,210,255,0); } 30% { box-shadow: 0 0 18px rgba(90,210,255,.95); } 100% { box-shadow: 0 0 0 rgba(90,210,255,0); } }
+.hud-msg.hint { font: 700 clamp(15px, 2.1vw, 21px)/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif; text-transform: none; font-style: normal; color: #fff; top: 22%; width: min(78vw, 720px); text-align: center; white-space: normal; padding: 12px 18px; border-radius: 14px; background: rgba(10, 12, 18, .72); box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+.bar.nitro label { max-width: 110px; }
+.hud-touch .bar.nitro { width: 124px; }

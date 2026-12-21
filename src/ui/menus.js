@@ -199,7 +199,8 @@ export function createMenus(root, device) {
         <ul class="rules">
           <li>Schlag Gegner vom Motorrad, wenn sie neben dir fahren. Viele Rivalen sind bewaffnet: <b>Knüppel</b>, <b>Kette</b>, <b>Baseballschläger</b>, <b>Eisenrohr</b> oder <b>Brecheisen</b>. Die Polizei hat einen <b>Schlagstock</b>.</li>
           <li><b>Tritt:</b> wenig Schaden, aber er schubst den Gegner zur Seite – in die Leitplanke, in den Gegenverkehr oder vom Motorrad.</li>
-          <li><b>Nitro</b> füllt sich durch Treffer und K.O.s. Am Straßenrand liegen außerdem Waffen und Nitro-Kanister zum Aufsammeln.</li>
+          <li><b>Nitro</b> (Shift bzw. ⚡ halten) füllt sich langsam von selbst, schneller durch Treffer, Tritte, K.O.s und die blauen Kanister am Straßenrand. Dort liegen auch Waffen.</li>
+          <li><b>👊 über einem Gegner</b> heißt: Er ist in Reichweite. Der Pfeil zeigt, zu welcher Seite du schlägst – steht er auf der anderen Seite, dreht dein Schlag automatisch dorthin.</li>
           <li>Du startest mit einem Knüppel und schlägst mit den normalen Schlagtasten. <b>Waffe wechseln:</b> über ein anderes Waffen-Symbol auf der Straße fahren – die neue ersetzt die alte.</li>
           <li>Knock einen bewaffneten Fahrer aus, dann gehört seine Waffe dir (deine alte fällt weg). Triffst du ihn mitten im Ausholen, kannst du sie ihm auch direkt aus der Hand reißen.</li>
           <li>Achtung vor Gegenverkehr, Leitplanken und Bäumen – jeder Sturz beschädigt dein Motorrad. Bei 0% Zustand ist es ein Totalschaden.</li>

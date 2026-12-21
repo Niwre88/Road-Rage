@@ -24,24 +24,44 @@ const addNitro = (r, v) => { r.nitro = Math.min(1, (r.nitro || 0) + v); };
 const weaponOf = (r) => WEAPONS[r.weapon] || WEAPONS.none;
 export const cooldownOf = (r) => weaponOf(r).cooldown;
 
-export function findTarget(attacker, side, riders) {
-  const reach = weaponOf(attacker).reach;
+// People (you, and humans online) get aim assist: they judge the gap by eye and swing a moment
+// before it lands, while the computer riders know exactly who is in reach.
+const isHuman = (r) => !!(r.isPlayer || r.human);
+const ASSIST = { ds: 3.6, extra: 0.9, min: 0.3 };
+
+export function findTarget(attacker, side, riders, assist = isHuman(attacker)) {
+  const reach = weaponOf(attacker).reach + (assist ? ASSIST.extra : 0);
+  const dsMax = assist ? ASSIST.ds : 2.2, latMin = assist ? ASSIST.min : 0.5;
   let best = null, bestD = Infinity;
   for (const t of riders) {
     if (t === attacker || t.state !== 'ride') continue;
     const ds = Math.abs(t.s - attacker.s);
-    if (ds >= 2.2) continue;
+    if (ds >= dsMax) continue;
     const lat = (t.x - attacker.x) * side;
-    if (lat < 0.5 || lat > reach) continue;
+    if (lat < latMin || lat > reach) continue;
     const d = ds + Math.abs(lat - 1.3);
     if (d < bestD) { bestD = d; best = t; }
   }
   return best;
 }
 
-export function resolvePunch(attacker, side, riders, rng = Math.random) {
-  const target = findTarget(attacker, side, riders);
-  if (!target) return null;
+// Who a swing to `side` would hit; for people the swing turns to the other side when only
+// someone over there is in reach. Returns { target, side } or null.
+export function aimAt(attacker, side, riders) {
+  const t = findTarget(attacker, side, riders);
+  if (t) return { target: t, side };
+  if (!isHuman(attacker)) return null;
+  const o = findTarget(attacker, -side, riders);
+  return o ? { target: o, side: -side } : null;
+}
+
+// opts.dodge: chance that a computer rider's swing at a person misses (easier on low levels)
+export function resolvePunch(attacker, side, riders, rng = Math.random, opts = {}) {
+  const aim = aimAt(attacker, side, riders);
+  if (!aim) return null;
+  const target = aim.target;
+  side = aim.side;
+  if (!isHuman(attacker) && isHuman(target) && rng() < (opts.dodge || 0)) return { target, miss: true, side };
   const [lo, hi] = weaponOf(attacker).damage;
   const targetSwinging = target.punchT > 0 && !!target.weapon;
   const damage = Math.round((lo + (hi - lo) * rng()) * (attacker.isPlayer ? 1.3 : 1));
@@ -57,32 +77,37 @@ export function resolvePunch(attacker, side, riders, rng = Math.random) {
     attacker.knockouts++;
   }
   // Take the weapon from a knocked-out rider, or snatch it out of a swinging arm (dropping your own).
-  if (target.weapon && (knockedOut || (targetSwinging && rng() < SNATCH_CHANCE))) {   // replaces the attacker's own
+  // (the computer riders can't snatch a person's weapon mid-swing: you only lose it to a K.O.)
+  const canSnatch = targetSwinging && (isHuman(attacker) || !isHuman(target)) && (isHuman(attacker) || !attacker.weapon);
+  if (target.weapon && (knockedOut || (canSnatch && rng() < SNATCH_CHANCE))) {   // replaces the attacker's own
     weaponTaken = target.weapon;
     attacker.weapon = target.weapon;
     target.weapon = null;
   }
   addNitro(attacker, knockedOut ? NITRO_GAIN.ko : NITRO_GAIN.hit);
-  return { target, damage, knockedOut, weaponTaken, weapon: attacker.weapon };
+  return { target, damage, knockedOut, weaponTaken, weapon: attacker.weapon, side };
 }
 
-export function findKickTarget(attacker, side, riders) {
+export function findKickTarget(attacker, side, riders, assist = isHuman(attacker)) {
+  const reach = KICK.reach + (assist ? 0.7 : 0), dsMax = assist ? 3.0 : 2.0;
   let best = null, bestD = Infinity;
   for (const t of riders) {
     if (t === attacker || t.state !== 'ride') continue;
     const ds = Math.abs(t.s - attacker.s);
-    if (ds >= 2.0) continue;
+    if (ds >= dsMax) continue;
     const lat = (t.x - attacker.x) * side;
-    if (lat < 0.4 || lat > KICK.reach) continue;
+    if (lat < 0.3 || lat > reach) continue;
     const d = ds + Math.abs(lat - 1.1);
     if (d < bestD) { bestD = d; best = t; }
   }
   return best;
 }
 
-export function resolveKick(attacker, side, riders, rng = Math.random) {
-  const target = findKickTarget(attacker, side, riders);
+export function resolveKick(attacker, side, riders, rng = Math.random, opts = {}) {
+  let target = findKickTarget(attacker, side, riders);
+  if (!target && isHuman(attacker)) { target = findKickTarget(attacker, -side, riders); if (target) side = -side; }
   if (!target) return null;
+  if (!isHuman(attacker) && isHuman(target) && rng() < (opts.dodge || 0)) return { target, miss: true, side, kick: true };
   const [lo, hi] = KICK.damage;
   const damage = Math.round(lo + (hi - lo) * rng());
   target.health = Math.max(0, target.health - damage);
@@ -94,7 +119,7 @@ export function resolveKick(attacker, side, riders, rng = Math.random) {
   if (target.health <= 0) { knockedOut = true; attacker.knockouts++; crash(target, 'knockout', side); }
   else if (target.speed > 15 && rng() < KICK.balanceLoss) crash(target, 'kick', side);
   addNitro(attacker, knockedOut ? NITRO_GAIN.ko : NITRO_GAIN.kick);
-  return { target, damage, knockedOut, weaponTaken: null, weapon: null, kick: true, crashed: target.state === 'crash' };
+  return { target, damage, knockedOut, weaponTaken: null, weapon: null, kick: true, crashed: target.state === 'crash', side };
 }
 
 export function crash(r, cause, side = 0) {
