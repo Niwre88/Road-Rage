@@ -28,7 +28,7 @@ Motorrad-Kampfrennen im Browser – 3D-Grafik mit Three.js, läuft auf iPhone, A
 | S | Bremse |
 | A / D | Lenken |
 | ← / → | Schlag links / rechts |
-| Y oder Z / X | Tritt links / rechts |
+| ↑ / ↓ (oder Y/Z / X) | Tritt links / rechts |
 | Shift oder N | Nitro |
 | C | Kamera (Verfolger / Cockpit) |
 | P oder Esc | Pause |

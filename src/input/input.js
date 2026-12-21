@@ -173,10 +173,10 @@ export function createInput(device, root, getSettings) {
     // WASD rides (Space = gas too), the arrow keys punch
     const left = keys.has('KeyA') ? 1 : 0, right = keys.has('KeyD') ? 1 : 0;
     kb.steer = approach(kb.steer, right - left, dt, (right - left) === 0 ? 9 : 5);
-    kb.throttle = keys.has('KeyW') || keys.has('Space') || keys.has('ArrowUp') ? 1 : 0;
-    kb.brake = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
+    kb.throttle = keys.has('KeyW') || keys.has('Space') ? 1 : 0;
+    kb.brake = keys.has('KeyS') ? 1 : 0;
     kb.punch = keys.has('ArrowLeft') || keys.has('KeyQ') ? -1 : keys.has('ArrowRight') || keys.has('KeyE') ? 1 : 0;
-    kb.kick = keys.has('KeyZ') || keys.has('KeyY') ? -1 : keys.has('KeyX') ? 1 : 0;
+    kb.kick = keys.has('KeyZ') || keys.has('KeyY') || keys.has('ArrowUp') ? -1 : keys.has('KeyX') || keys.has('ArrowDown') ? 1 : 0;
     kb.nitro = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyN');
     touch.throttle = pressed.gas ? 1 : 0;
     touch.brake = pressed.brake ? 1 : 0;

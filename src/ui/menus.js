@@ -57,7 +57,7 @@ export function createMenus(root, device) {
           ${install ? '<button class="btn install-btn" data-action="install">📲 Als App installieren</button>' : ''}
         </div>
         ${statusBar(save)}
-        ${device.touch ? `<p class="hint">${install ? 'Tipp: Als App installieren für Vollbild und Offline-Spiel.' : 'Controller verbunden? Einfach losdrücken – das Menü geht mit Steuerkreuz und A.'}</p>` : '<p class="hint">W / Leertaste Gas · S Bremse · A / D lenken · ← → schlagen · Shift Nitro</p>'}
+        ${device.touch ? `<p class="hint">${install ? 'Tipp: Als App installieren für Vollbild und Offline-Spiel.' : 'Controller verbunden? Einfach losdrücken – das Menü geht mit Steuerkreuz und A.'}</p>` : '<p class="hint">W / Leertaste Gas · S Bremse · A / D lenken · ← → schlagen · ↑ ↓ treten · Shift Nitro</p>'}
       </div>`, on, 'dim-light');
   }
 
@@ -175,7 +175,8 @@ export function createMenus(root, device) {
         <tr><td><kbd>A</kbd> <kbd>D</kbd></td><td>Lenken</td></tr>
         <tr><td><kbd>←</kbd></td><td>Schlag nach links</td></tr>
         <tr><td><kbd>→</kbd></td><td>Schlag nach rechts</td></tr>
-        <tr><td><kbd>Y</kbd> / <kbd>Z</kbd> · <kbd>X</kbd></td><td>Tritt links · rechts</td></tr>
+        <tr><td><kbd>↑</kbd> · <kbd>↓</kbd></td><td>Tritt links · rechts</td></tr>
+        <tr><td><kbd>Y</kbd> / <kbd>Z</kbd> · <kbd>X</kbd></td><td>Tritt links · rechts (alternativ)</td></tr>
         <tr><td><kbd>Shift</kbd> / <kbd>N</kbd></td><td>Nitro</td></tr>
         <tr><td><kbd>C</kbd></td><td>Kamera wechseln</td></tr>
         <tr><td><kbd>P</kbd> / <kbd>Esc</kbd></td><td>Pause</td></tr>

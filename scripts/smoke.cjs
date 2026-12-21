@@ -28,7 +28,7 @@ async function run(name, ctxOpts, steps) {
     await shot('2-tracks');
     await page.click('[data-action=pick][data-arg=gruenland]');
     await page.waitForFunction(() => window.__game && window.__game.race && window.__game.race.countdown <= 0, null, { timeout: 120000 });
-    await page.keyboard.down('ArrowUp');
+    await page.keyboard.down('KeyW');
     for (let i = 0; i < 6; i++) { await page.keyboard.press(i % 2 ? 'ArrowLeft' : 'ArrowRight'); await page.waitForTimeout(500); }
     await shot('3-race');
     await page.keyboard.press('KeyC');
