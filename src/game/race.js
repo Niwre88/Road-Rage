@@ -77,6 +77,7 @@ export class Race {
           this.player.bikeDamage = bikeDamage;
           if (tune) this.player.tune = { ...tune };
           if (paint != null) this.player.paint = paint;
+          this.player.weapon = 'club';   // nobody rides out bare-handed against an armed grid
           this.riders.push(this.player);
           continue;
         }
@@ -85,7 +86,8 @@ export class Race {
         const r = createRider({ id: k, name: p.name, bike: BIKES[bikeIdx], s, x, color: p.color });
         r.ai = makeBrain({ ...p, skill: Math.min(1, p.skill * (0.85 + level * 0.05)) }, rng);
         if (nemesis && p.name === nemesis.name) { r.ai.grudge = nemesis.grudge; r.nemesis = true; if (!r.weapon) r.weapon = pickWeapon(rng, level + 1); }
-        if (rng() < Math.min(0.95, 0.35 + p.weapon * (0.6 + level * 0.08))) r.weapon = pickWeapon(rng, level);
+        // armed at the start: about 2 of 7 rivals on level 1, one more per level (brawlers more often)
+        if (rng() < Math.min(0.95, 0.12 + 0.14 * (level - 1) + p.weapon * 0.4)) r.weapon = pickWeapon(rng, level);
         this.riders.push(r);
       }
     }
@@ -108,7 +110,7 @@ export class Race {
   // A grid slot driven by a person instead of the AI.
   makeHuman(id, { name, bike, color }) {
     const r = this.byId(id);
-    r.ai = null; r.weapon = null; r.human = true;
+    r.ai = null; r.weapon = 'club'; r.human = true;
     r.name = name; r.bike = bike; r.color = color;
     return r;
   }

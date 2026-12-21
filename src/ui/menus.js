@@ -200,8 +200,8 @@ export function createMenus(root, device) {
           <li>Schlag Gegner vom Motorrad, wenn sie neben dir fahren. Viele Rivalen sind bewaffnet: <b>Knüppel</b>, <b>Kette</b>, <b>Baseballschläger</b>, <b>Eisenrohr</b> oder <b>Brecheisen</b>. Die Polizei hat einen <b>Schlagstock</b>.</li>
           <li><b>Tritt:</b> wenig Schaden, aber er schubst den Gegner zur Seite – in die Leitplanke, in den Gegenverkehr oder vom Motorrad.</li>
           <li><b>Nitro</b> füllt sich durch Treffer und K.O.s. Am Straßenrand liegen außerdem Waffen und Nitro-Kanister zum Aufsammeln.</li>
-          <li>Du trägst eine Waffe und schlägst mit den normalen Schlagtasten. <b>Waffe wechseln:</b> über ein anderes Waffen-Symbol auf der Straße fahren – die neue ersetzt die alte.</li>
-          <li>Mit leeren Händen: Knock einen bewaffneten Fahrer aus, dann gehört seine Waffe dir. Triffst du ihn mitten im Ausholen, kannst du sie ihm auch direkt aus der Hand reißen.</li>
+          <li>Du startest mit einem Knüppel und schlägst mit den normalen Schlagtasten. <b>Waffe wechseln:</b> über ein anderes Waffen-Symbol auf der Straße fahren – die neue ersetzt die alte.</li>
+          <li>Knock einen bewaffneten Fahrer aus, dann gehört seine Waffe dir (deine alte fällt weg). Triffst du ihn mitten im Ausholen, kannst du sie ihm auch direkt aus der Hand reißen.</li>
           <li>Achtung vor Gegenverkehr, Leitplanken und Bäumen – jeder Sturz beschädigt dein Motorrad. Bei 0% Zustand ist es ein Totalschaden.</li>
           <li>Ab Level 3 errichtet die Polizei <b>Straßensperren</b> – such die Lücke!</li>
           <li>Ab Level 2 ist die <b>Polizei</b> unterwegs. Liegst du am Boden, während sie in der Nähe ist: verhaftet und Strafe zahlen!</li>

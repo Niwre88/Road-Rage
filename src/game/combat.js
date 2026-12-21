@@ -56,8 +56,8 @@ export function resolvePunch(attacker, side, riders, rng = Math.random) {
     crash(target, 'knockout', side);
     attacker.knockouts++;
   }
-  // Take the weapon from a knocked-out rider, or snatch it out of a swinging arm.
-  if (target.weapon && !attacker.weapon && (knockedOut || (targetSwinging && rng() < SNATCH_CHANCE))) {
+  // Take the weapon from a knocked-out rider, or snatch it out of a swinging arm (dropping your own).
+  if (target.weapon && (knockedOut || (targetSwinging && rng() < SNATCH_CHANCE))) {   // replaces the attacker's own
     weaponTaken = target.weapon;
     attacker.weapon = target.weapon;
     target.weapon = null;

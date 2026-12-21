@@ -108,12 +108,13 @@ describe('combat', () => {
       expect(resolvePunch(a, 1, [a, b], mulberry32(i)).weaponTaken).toBeNull();
     }
   });
-  it('rivals carry weapons even on level 1', () => {
+  it('a few rivals carry weapons on level 1', () => {
     let armed = 0, total = 0;
     for (let seed = 1; seed <= 20; seed++) {
       const race = new Race(TRACKS[0], { level: 1, bike: 'falke', seed });
       for (const r of race.riders) if (!r.isPlayer && !r.isCop) { total++; if (r.weapon) armed++; }
     }
-    expect(armed / total).toBeGreaterThan(0.4);
+    expect(armed / total).toBeGreaterThan(0.15);
+    expect(armed / total).toBeLessThan(0.45);
   });
 });

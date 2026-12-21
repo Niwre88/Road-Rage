@@ -101,3 +101,22 @@ describe('police roadblocks', () => {
     expect(p.state).not.toBe('crash');
   });
 });
+
+describe('starting weapons', () => {
+  it('you start with a club; few rivals are armed on level 1, more later', async () => {
+    const { Race } = await import('../src/game/race.js');
+    const { TRACKS } = await import('../src/core/data.js');
+    const armed = (level) => {
+      let n = 0, races = 60;
+      for (let i = 0; i < races; i++) {
+        const r = new Race(TRACKS[i % TRACKS.length], { seed: 100 + i, level });
+        expect(r.player.weapon).toBe('club');
+        n += r.riders.filter((o) => o !== r.player && o.weapon).length;
+      }
+      return n / races;
+    };
+    const l1 = armed(1), l5 = armed(5);
+    expect(l1).toBeGreaterThan(1.3); expect(l1).toBeLessThan(2.8);
+    expect(l5).toBeGreaterThan(5); expect(l5).toBeLessThan(6.6);
+  });
+});
