@@ -86,37 +86,55 @@ function cardGeometry(pos, nrm, uv, col, idx) {
   return g;
 }
 
-// Conifer: whorls of drooping needle sprays around a tall trunk.
-function coniferCards(rng, height, radius, whorls) {
+// Conifer: whorls of drooping needle sprays around a tall trunk, a staggered second layer between the
+// whorls and an inner fill of cards, so the silhouette is dense and the trunk only shows near the base.
+function coniferCards(rng, height, radius, whorls, layer2 = true) {
   const pos = [], nrm = [], uv = [], col = [], idx = [];
+  const spray = (y, r, a, droop, wScale, ao, simple = false) => {
+    const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    const w = (r * 0.95 + 0.8) * wScale;
+    const inner = new THREE.Vector3(0, y + 0.25, 0).addScaledVector(dir, -0.15);
+    const mid = inner.clone().addScaledVector(dir, r * 0.5).add(new THREE.Vector3(0, droop * r * 0.25, 0));
+    const outer = inner.clone().addScaledVector(dir, r).add(new THREE.Vector3(0, droop * r, 0));
+    const nn = dir.clone().multiplyScalar(0.55).add(new THREE.Vector3(0, 0.8, 0)).normalize();
+    const base = pos.length / 3;
+    if (simple) {   // one quad
+      for (const [c, hw, u] of [[inner, w * 0.22, 0], [outer, w * 0.45, 1]]) {
+        for (const sd of [-1, 1]) {
+          const q = c.clone().addScaledVector(side, sd * hw);
+          pos.push(q.x, q.y, q.z); nrm.push(nn.x, nn.y, nn.z); uv.push(u, sd < 0 ? 0.02 : 0.98); col.push(ao, ao, ao);
+        }
+      }
+      idx.push(base, base + 1, base + 3, base, base + 3, base + 2);
+      return;
+    }
+    // two segments: the spray arches a little before it droops
+    const rows = [[inner, w * 0.22, 0, ao * 0.7], [mid, w * 0.5, 0.5, ao * 0.9], [outer, w * 0.42, 1, ao]];
+    for (const [c, hw, u, a2] of rows) {
+      for (const sd of [-1, 1]) {
+        const q = c.clone().addScaledVector(side, sd * hw);
+        pos.push(q.x, q.y, q.z); nrm.push(nn.x, nn.y, nn.z); uv.push(u, sd < 0 ? 0.02 : 0.98); col.push(a2, a2, a2);
+      }
+    }
+    idx.push(base, base + 1, base + 3, base, base + 3, base + 2, base + 2, base + 3, base + 5, base + 2, base + 5, base + 4);
+  };
   for (let k = 0; k < whorls; k++) {
     const t = k / whorls;
-    const y = height * (0.18 + t * 0.78);
-    const r = radius * (1 - t) ** 0.9 + 0.35;
-    const n = Math.max(5, Math.round(9 - t * 4));
-    for (let j = 0; j < n; j++) {
-      const a = (j / n) * Math.PI * 2 + rng() * 0.6 + k * 0.7;
-      const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-      const side = new THREE.Vector3(-dir.z, 0, dir.x);
-      const droop = -0.35 - rng() * 0.25;
-      const w = r * 0.9 + 0.7;
-      const inner = new THREE.Vector3(0, y + 0.25, 0).addScaledVector(dir, -0.15);
-      const outer = inner.clone().addScaledVector(dir, r).add(new THREE.Vector3(0, droop * r, 0));
-      const base = pos.length / 3;
-      const nn = dir.clone().multiplyScalar(0.55).add(new THREE.Vector3(0, 0.8, 0)).normalize();
-      const ao = 0.55 + 0.45 * t + 0.1;
-      const corners = [
-        inner.clone().addScaledVector(side, -w * 0.25), inner.clone().addScaledVector(side, w * 0.25),
-        outer.clone().addScaledVector(side, w * 0.5), outer.clone().addScaledVector(side, -w * 0.5),
-      ];
-      const uvs = [[0, 0.1], [0, 0.9], [1, 1], [1, 0]];
-      corners.forEach((q, m) => { pos.push(q.x, q.y, q.z); nrm.push(nn.x, nn.y, nn.z); uv.push(...uvs[m]); col.push(ao, ao, ao); });
-      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
+    const y = height * (0.14 + t * 0.8);
+    const r = radius * (1 - t) ** 0.95 + 0.4;
+    const n = Math.max(5, Math.round(10 - t * 5));
+    const ao = 0.5 + 0.5 * t;
+    for (let j = 0; j < n; j++) spray(y, r, (j / n) * Math.PI * 2 + rng() * 0.6 + k * 0.7, -0.38 - rng() * 0.25, 1, ao + 0.08);
+    // second, shorter layer halfway to the next whorl, turned by half a spray
+    const y2 = y + height * 0.4 / whorls, r2 = r * 0.82;
+    if (layer2) for (let j = 0; j < n - 2; j++) spray(y2, r2, ((j + 0.5) / (n - 2)) * Math.PI * 2 + rng() * 0.5 + k * 0.7, -0.3 - rng() * 0.25, 0.9, ao, true);
   }
-  // tip
-  const top = crownCards(rng, [0, height * 0.97, 0], [0.5, 0.9, 0.5], 4, 1.4);
-  return mergeGeometries([cardGeometry(pos, nrm, uv, col, idx), top]);
+  const g = cardGeometry(pos, nrm, uv, col, idx);
+  // inner fill: dark cards hugging the trunk (cheap depth), and a tip
+  if (!layer2) return g;
+  const fill = crownCards(rng, [0, height * 0.36, 0], [radius * 0.36, height * 0.26, radius * 0.36], Math.round(whorls * 1.2), 1.4, { ao: 0.5 });
+  return mergeGeometries([g, fill]);
 }
 
 // Palm fronds: bent strips hanging from the crown.
@@ -250,7 +268,10 @@ export function treePrototype(kind, renderer, quality, snow = false) {
         trunk.push(branch([0.05, 2.6 + b * 0.3, 0], [Math.cos(a) * 2.2, 4.6 + rng() * 1.2, Math.sin(a) * 2.2], 0.16, 0.05, 6, [0, 0.6, 0]));
       }
       parts.push({ geometry: mergeGeometries(trunk), material: bark('oak') });
-      parts.push({ geometry: crownCards(rng, [0, 5.3, 0], [3.2, 2.6, 3.2], Math.round(150 * cardsScale), 1.7), material: leafMat('broad', 'oak'), tint: true });
+      // crown out of a few overlapping clusters: a lumpy, irregular silhouette instead of one ball
+      const clusters = [[0, 5.6, 0, 2.6, 2.2], [1.7, 5.0, 0.6, 1.8, 1.5], [-1.5, 5.2, -0.9, 1.9, 1.6], [0.4, 4.8, -1.8, 1.7, 1.4], [-0.6, 4.7, 1.7, 1.7, 1.4], [0.2, 6.9, 0.3, 1.7, 1.2]];
+      const total = Math.round(170 * cardsScale);
+      parts.push({ geometry: mergeGeometries(clusters.map(([x, y, z, rh, rv], k) => crownCards(rng, [x, y, z], [rh, rv, rh], Math.round(total * (k === 0 ? 0.3 : 0.14)), 1.6))), material: leafMat('broad', 'oak'), tint: true });
       break;
     }
     case 'poplar': {
@@ -261,7 +282,7 @@ export function treePrototype(kind, renderer, quality, snow = false) {
     case 'pine': case 'fir': {
       const h = kind === 'fir' ? 11 : 13;
       parts.push({ geometry: branch([0, -0.3, 0], [0, h, 0], 0.24, 0.05, 7), material: bark("pine") });
-      parts.push({ geometry: coniferCards(rng, h, kind === 'fir' ? 3.0 : 2.6, Math.round((kind === 'fir' ? 16 : 13) * (quality === 'low' ? 0.7 : 1))), material: leafMat('needle', kind), tint: true });
+      parts.push({ geometry: coniferCards(rng, h, kind === 'fir' ? 3.4 : 2.9, Math.round((kind === 'fir' ? 15 : 12) * (quality === 'low' ? 0.6 : quality === 'medium' ? 0.8 : 1)), quality === 'high'), material: leafMat('needle', kind), tint: true });
       break;
     }
     case 'palm': {

@@ -180,7 +180,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
   if (theme.wet) wetRoad(roadMat, theme.wet, theme.night);
   const vergeMat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normalMap, roughness: 0.95, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   if (theme.snow) { snowCover(roadMat, 'road'); snowCover(vergeMat, 'verge'); }
-  const terrainMat = terrainMaterial(grass, dirt, rock, quality);
+  const terrainMat = terrainMaterial(grass, dirt, rock, quality, theme);
   const hw = track.halfWidth;
   const n = track.count;
   const tmp = {}, w = {};
@@ -189,7 +189,6 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
   // inverse of the mean grass colour → vertex tints become relative to the texture
   const meanGrass = grassCols.reduce((a, c) => a.add(c), new THREE.Color(0, 0, 0)).multiplyScalar(1 / grassCols.length);
   const grassInv = new THREE.Color(1 / Math.max(0.05, meanGrass.r), 1 / Math.max(0.05, meanGrass.g), 1 / Math.max(0.05, meanGrass.b));
-  const fieldCols = [new THREE.Color(0xc9b14a), new THREE.Color(0x9a7a3c), new THREE.Color(0x6f9a38), new THREE.Color(0xb8a050), new THREE.Color(0x4e7a2a)];
   const tStep = terrain.tStep;
 
   for (let c0 = 0; c0 < n - 1; c0 += CHUNK) {
@@ -259,19 +258,16 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
           const pn = fbm2(w.x * 0.012, w.z * 0.012, terrain.seed + 3, 3);
           const col = grassCols[Math.min(grassCols.length - 1, Math.floor(pn * grassCols.length * 1.2))].clone();
           const dd = Math.abs(lat) - hw - VERGE;
-          if (theme.crops > 0 && dd > 18) {
-            const fx = Math.floor(w.x / 70), fz = Math.floor(w.z / 55);
-            const h = Math.abs(Math.sin(fx * 12.9898 + fz * 78.233) * 43758.5453) % 1;
-            if (h < theme.crops) col.lerp(fieldCols[Math.floor(h * 97) % fieldCols.length], 0.85);
-          }
           // grass texture carries the colour: the tint is a gentle variation around white
           const tint = col.clone().multiply(grassInv);
-          tint.lerp(farCol.clone().multiply(grassInv), smoothstep(120, 420, dd) * 0.6);
+          const haze = smoothstep(120, 420, dd) * 0.6;
+          tint.lerp(farCol.clone().multiply(grassInv), haze);
           const v = 0.9 + fbm2(w.x * 0.06, w.z * 0.06, 77, 2) * 0.2;
           tc.push(tint.r * v, tint.g * v, tint.b * v);
           // dirt near the verge and in random patches
           const patch = smoothstep(0.66, 0.78, fbm2(w.x * 0.03, w.z * 0.03, terrain.seed + 11, 3));
-          tsp.push(0, Math.max(dd < 1.6 ? 0.85 : dd < 3.5 ? 0.35 : 0, patch * 0.8));
+          // x = rock (set from the slope below), y = dirt, z = may be a field, w = haze
+          tsp.push(0, Math.max(dd < 1.6 ? 0.85 : dd < 3.5 ? 0.35 : 0, patch * 0.8), smoothstep(14, 26, dd), haze);
           vcount++;
         }
       }
@@ -288,7 +284,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
     tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
     tg.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3));
     tg.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2));
-    tg.setAttribute('splat', new THREE.Float32BufferAttribute(tsp, 2));
+    tg.setAttribute('splat', new THREE.Float32BufferAttribute(tsp, 4));
     tg.setIndex(tidx);
     tg.computeVertexNormals();
     // steep slopes become rock
@@ -327,21 +323,68 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
   } };
 }
 
-// Ground shader: grass at two scales (anti-tiling) blended with dirt and rock by a per-vertex splat (x = rock, y = dirt).
-function terrainMaterial(grass, dirt, rock, quality) {
+// Ground shader: grass at two scales (anti-tiling) blended with dirt and rock by a per-vertex splat
+// (x = rock, y = dirt, z = field allowed, w = haze). On top, per pixel in world space: large dry/lush
+// zones so meadows are not one flat green, and crop fields with sharp edges and furrows.
+const FIELD_COLS = [0xc9b14a, 0x8a6a38, 0x6f9a38, 0xb8a050, 0x4e7a2a, 0xa07c46];
+function terrainMaterial(grass, dirt, rock, quality, theme = {}) {
   const m = new THREE.MeshStandardMaterial({ map: grass.map, normalMap: quality === 'low' ? null : grass.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, metalness: 0, vertexColors: true });
+  const macro = theme.snow ? 0.3 : theme.id === 'desert' ? 0.55 : theme.id === 'city' ? 0.6 : 1;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.dirtMap = { value: dirt.map };
     sh.uniforms.rockMap = { value: rock.map };
+    sh.uniforms.fieldCols = { value: FIELD_COLS.map((c) => new THREE.Color(c)) };
+    sh.uniforms.cropAmt = { value: theme.crops || 0 };
+    sh.uniforms.macroAmt = { value: macro };
+    sh.uniforms.farCol = { value: new THREE.Color(theme.far || 0x607050) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 splat;\nvarying vec2 vSplat;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = splat;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;\nvarying vec3 vWP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = splat;\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D dirtMap;\nuniform sampler2D rockMap;\nvarying vec2 vSplat;')
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D dirtMap;
+        uniform sampler2D rockMap;
+        uniform vec3 fieldCols[6];
+        uniform float cropAmt;
+        uniform float macroAmt;
+        uniform vec3 farCol;
+        varying vec4 vSplat;
+        varying vec3 vWP;
+        float tHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float tNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`)
       .replace('#include <map_fragment>', `
+        vec2 wp = vWP.xz;
         vec3 gA = texture2D(map, vMapUv).rgb;
         vec3 gB = texture2D(map, vMapUv * 0.29 + vec2(0.37, 0.11)).rgb;
         vec3 grassC = mix(gA, gB, 0.45) * vColor.rgb;
+        // dry and lush zones at two scales, plus a fine mottling
+        float m1 = tNoise(wp * 0.011) * 0.62 + tNoise(wp * 0.047 + 5.3) * 0.38;
+        float m2 = tNoise(wp * 0.19 + 17.0);
+        vec3 macroT = mix(vec3(0.8, 0.95, 0.78), vec3(1.16, 1.07, 0.78), smoothstep(0.32, 0.74, m1));
+        macroT *= 0.9 + 0.2 * m2;
+        grassC *= mix(vec3(1.0), macroT, macroAmt * (1.0 - vSplat.w));
+        // crop fields: cells in world space, each with its own crop and furrow direction
+        if (cropAmt > 0.0 && vSplat.z > 0.01) {
+          vec2 cs = vec2(70.0, 55.0);
+          vec2 cell = floor(wp / cs), inC = wp / cs - cell;
+          float h = tHash(cell + 3.1);
+          if (h < cropAmt) {
+            int k = int(mod(floor(h * 97.0), 6.0));
+            vec3 fc = fieldCols[k];
+            float along = tHash(cell + 9.7) > 0.5 ? wp.x : wp.y;
+            float rows = 0.5 + 0.5 * sin(along * 3.93);
+            rows = mix(rows, 0.5, clamp(fwidth(along) * 0.9, 0.0, 1.0));
+            fc *= 0.8 + 0.3 * rows;
+            fc *= 0.88 + 0.24 * tNoise(wp * 0.08 + h * 40.0);
+            fc *= 0.85 + 0.3 * dot(gA, vec3(0.3, 0.59, 0.11)) / max(0.05, dot(mix(gA, gB, 0.5), vec3(0.3, 0.59, 0.11)));
+            float e = min(min(inC.x, 1.0 - inC.x) * cs.x, min(inC.y, 1.0 - inC.y) * cs.y);
+            fc = mix(fc, farCol, vSplat.w);
+            grassC = mix(grassC, fc, vSplat.z * smoothstep(1.2, 2.6, e));
+          }
+        }
         vec3 dirtC = texture2D(dirtMap, vMapUv * 1.3).rgb;
         vec3 rockC = texture2D(rockMap, vMapUv * 0.6).rgb;
         vec3 groundC = mix(grassC, dirtC, clamp(vSplat.y, 0.0, 1.0));
@@ -349,7 +392,7 @@ function terrainMaterial(grass, dirt, rock, quality) {
         diffuseColor.rgb *= groundC;`)
       .replace('#include <color_fragment>', '');
   };
-  m.customProgramCacheKey = () => 'terrain-splat';
+  m.customProgramCacheKey = () => 'terrain-splat2|' + macro + '|' + (theme.crops || 0);
   return m;
 }
 

@@ -301,10 +301,12 @@ function liveryTexture(color, accent, number, isCop) {
 
 // ---------- rider ----------
 const HIP = [0, 1.0, 0.25], NECK = [0, 1.36, -0.27], SHOULDER = [0.2, 1.3, -0.18];
-function riderGeometries(jacket, helmet, isCop) {
+function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c) {
   const jc = new THREE.Color(jacket);
   const dark = jc.clone().multiplyScalar(0.35);
-  const white = isCop ? 0xc8e000 : 0xf2f2f2;
+  // contrast panels: white on coloured leathers, the bike's colour on a white suit
+  const light = jc.r + jc.g + jc.b > 2.4;
+  const white = isCop ? 0xc8e000 : light ? bikeColor : 0xf2f2f2;
   const leg = isCop ? 0x1b2440 : jc.clone().lerp(new THREE.Color(0x15161a), 0.55).getHex();
   // torso: loft along its own axis, then tilted forward over the tank
   const torso = loft([
@@ -499,7 +501,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   // rider rig: rider (ground origin) > pelvis (hip pivot) > legs, chest > head, shoulders > elbows > hands
-  const rg = riderGeometries(riderColor, helmetColor, isCop);
+  const rg = riderGeometries(riderColor, helmetColor, isCop, color);
   const rider = new THREE.Group();
   const pelvis = new THREE.Group();
   pelvis.position.set(...HIP);

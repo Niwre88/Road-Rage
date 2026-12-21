@@ -42,7 +42,7 @@ function houseGeometries() {
   const chimney = new THREE.BoxGeometry(0.7, 2, 0.7); chimney.translate(2, 6.6, 1);
   const uv = roof.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 3, uv.getY(i) / 3);
-  return { body, roof: mergeGeometries([roof.toNonIndexed(), chimney.toNonIndexed()]) };
+  return { body, roof: mergeGeometries([roof.index ? roof.toNonIndexed() : roof, chimney.toNonIndexed()]) };
 }
 
 export function buildScenery(track, theme, terrain, roadside, renderer, quality, finishS = track.length) {

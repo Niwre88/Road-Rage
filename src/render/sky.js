@@ -122,20 +122,38 @@ export function createSky(theme, quality) {
   return { mesh: dome, material: mat, sunDir };
 }
 
-// Two rings of mountains with real relief, lit by the sun and faded into the haze (aerial perspective).
+// Value noise for the mountain shader (local xz of the ring, which follows the camera).
+const MOUNTAIN_NOISE = `
+  float mHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float mNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mHash(i), mHash(i + vec2(1.0, 0.0)), f.x), mix(mHash(i + vec2(0.0, 1.0)), mHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float mFbm(vec2 p) {
+    float a = 0.5, s = 0.0;
+    for (int k = 0; k < 4; k++) { float n = mNoise(p); s += a * (1.0 - abs(n * 2.0 - 1.0)); p = p * 2.07 + vec2(13.1, 7.7); a *= 0.5; }
+    return s;
+  }`;
+
+// Three rings of mountains with real relief (far range, near range, wooded foothills), lit by the sun
+// and faded into the haze (aerial perspective). Per pixel: ridged bump detail, rock on steep flanks,
+// vegetation on gentle slopes, snow that follows the terrain, strata in the desert.
 export function createMountains(theme, seed = 1, quality = 'high') {
   const group = new THREE.Group();
   const rng = mulberry32(seed);
-  const seg = quality === 'low' ? 140 : 260;
+  const seg = quality === 'low' ? 160 : 400;
   const layers = [
-    { r: 2700, depth: 500, h: theme.mesas ? 240 : 520, color: theme.mountains[0], haze: 0.58 },
-    { r: 1950, depth: 380, h: theme.mesas ? 170 : 300, color: theme.mountains[1], haze: 0.36 },
+    { r: 2700, depth: 500, h: theme.mesas ? 240 : 520, color: theme.mountains[0], haze: 0.42, rows: quality === 'low' ? 7 : 12 },
+    { r: 1950, depth: 380, h: theme.mesas ? 170 : 300, color: theme.mountains[1], haze: 0.17, rows: quality === 'low' ? 7 : 11 },
   ];
-  const rows = 7;
+  if (quality !== 'low' && !theme.city) {
+    const foot = new THREE.Color(theme.far).lerp(new THREE.Color(theme.mountains[1]), 0.35).getHex();
+    layers.push({ r: 1350, depth: 320, h: theme.mesas ? 90 : 120, color: foot, haze: 0.2, rows: 9, foot: true });
+  }
   for (const L of layers) {
+    const rows = L.rows;
     const pos = [], col = [], idx = [];
     const base = new THREE.Color(L.color);
-    const snow = new THREE.Color(0xf2f5fa);
     const phase = rng() * 1000;
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
@@ -148,12 +166,12 @@ export function createMountains(theme, seed = 1, quality = 'high') {
         let ridge = 1 - Math.abs(n * 2 - 1);
         ridge = ridge * ridge;
         let height = L.h * (0.15 + 0.95 * ridge * (0.55 + 0.45 * fbm2(x * 0.0005, z * 0.0005 + phase, seed + 3, 2)));
+        if (L.foot) height = L.h * (0.2 + 0.8 * fbm2(x * 0.003 + phase, z * 0.003, seed + 9, 3));
         const env = Math.sin(t * Math.PI) ** 0.6;
         if (theme.mesas) height = Math.min(height, L.h * 0.55) * (n > 0.45 ? 1 : 0.35);
         height = -40 + (height + 40) * env;
         pos.push(x, height, z);
         const c = base.clone().multiplyScalar(0.85 + fbm2(x * 0.01, z * 0.01, seed + 5, 2) * 0.3);
-        if (theme.snowCaps && height > L.h * 0.62) c.lerp(snow, Math.min(1, (height - L.h * 0.62) / (L.h * 0.1)));
         col.push(c.r, c.g, c.b);
       }
       if (i < seg) for (let r = 0; r < rows - 1; r++) {
@@ -167,19 +185,48 @@ export function createMountains(theme, seed = 1, quality = 'high') {
     g.setIndex(idx);
     g.computeVertexNormals();
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide });
-    const hazeCol = new THREE.Color(theme.fog);
+    // aerial perspective: distant rock takes the haze colour with a touch of sky blue
+    const hazeCol = new THREE.Color(theme.fog).lerp(new THREE.Color(theme.skyTop), theme.night ? 0 : 0.18);
+    const green = !theme.mesas && !theme.snow && !theme.night;
+    const kind = theme.mesas ? 'desert' : green ? 'green' : 'plain';
+    // the strong sun would wash the rock out to white under ACES: darker albedo, snow stays bright
+    const dim = theme.night ? 0.9 : theme.mesas ? 0.78 : theme.snow ? 0.8 : 0.62;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.hazeColor = { value: hazeCol };
       sh.uniforms.hazeAmt = { value: L.haze };
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = position.y;');
+      sh.uniforms.snowCol = { value: new THREE.Color(theme.night ? 0x3a4458 : 0xf2f5fa) };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vLP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 hazeColor;\nuniform float hazeAmt;\nvarying float vH;')
+        .replace('#include <common>', '#include <common>\nuniform vec3 hazeColor;\nuniform float hazeAmt;\nuniform vec3 snowCol;\nvarying vec3 vLP;\n' + MOUNTAIN_NOISE)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          {
+            vec2 mp = vLP.xz * ${L.foot ? '0.02' : '0.009'};
+            float e = 0.06;
+            float b0 = mFbm(mp), bx = mFbm(mp + vec2(e, 0.0)), bz = mFbm(mp + vec2(0.0, e));
+            vec3 wn = inverseTransformDirection(normal, viewMatrix);
+            float slope0 = 1.0 - abs(wn.y);
+            wn = normalize(wn - vec3(bx - b0, 0.0, bz - b0) * ${L.foot ? '4.0' : '7.0'} * (0.4 + slope0));
+            normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+            float slope = 1.0 - abs(wn.y);
+            float hN = vLP.y / ${L.h.toFixed(1)};
+            ${kind === 'green' ? `
+            float veg = (1.0 - smoothstep(0.18, 0.5, slope)) * (1.0 - smoothstep(${L.foot ? '0.9, 1.3' : '0.3, 0.6'}, hN + (b0 - 0.5) * 0.3));
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.9, 0.66), veg * ${L.foot ? '0.9' : '0.6'});` : ''}
+            ${kind === 'desert' ? `
+            diffuseColor.rgb *= 0.88 + 0.16 * sin(vLP.y * 0.16 + b0 * 4.0) + 0.06 * sin(vLP.y * 0.53);` : ''}
+            diffuseColor.rgb *= mix(1.0, 0.74, smoothstep(0.35, 0.75, slope)) * (0.86 + 0.28 * b0) * ${dim.toFixed(2)};
+            ${theme.snowCaps && !L.foot ? `
+            float sn = smoothstep(0.5, 0.62, hN + (b0 - 0.5) * 0.35) * (1.0 - smoothstep(0.42, 0.68, slope));
+            diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, sn);` : ''}
+          }`)
         .replace('#include <tonemapping_fragment>', `
-          float hz = clamp(hazeAmt + (1.0 - smoothstep(-40.0, ${(L.h * 0.6).toFixed(1)}, vH)) * 0.35, 0.0, 0.95);
+          float hz = clamp(hazeAmt + (1.0 - smoothstep(-40.0, ${(L.h * 0.6).toFixed(1)}, vLP.y)) * 0.25, 0.0, 0.95);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, hz);
           #include <tonemapping_fragment>`);
     };
-    m.customProgramCacheKey = () => 'mountain' + L.haze;
+    m.customProgramCacheKey = () => 'mountain2|' + L.haze + kind + dim + (theme.snowCaps ? 's' : '') + (L.foot ? 'f' : '');
     const mesh = new THREE.Mesh(g, m);
     mesh.frustumCulled = false;
     mesh.renderOrder = -5;
