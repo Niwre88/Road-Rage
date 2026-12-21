@@ -37,7 +37,7 @@ export function createInput(device, root, getSettings) {
   const ACTION_KEYS = { KeyC: 'camera', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyT: 'emote1', KeyG: 'emote2', KeyB: 'emote3', KeyH: 'emote4' };
   window.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;   // typing a name or room code
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft'].includes(e.code)) e.preventDefault();
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) e.preventDefault();
     if (!e.repeat && ACTION_KEYS[e.code]) actions.push(ACTION_KEYS[e.code]);
     keys.add(e.code);
   });
@@ -163,13 +163,14 @@ export function createInput(device, root, getSettings) {
   }
 
   function state(dt) {
-    const left = keys.has('ArrowLeft') ? 1 : 0, right = keys.has('ArrowRight') ? 1 : 0;
+    // WASD rides (Space = gas too), the arrow keys punch
+    const left = keys.has('KeyA') ? 1 : 0, right = keys.has('KeyD') ? 1 : 0;
     kb.steer = approach(kb.steer, right - left, dt, (right - left) === 0 ? 9 : 5);
-    kb.throttle = keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0;
-    kb.brake = keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0;
-    kb.punch = keys.has('KeyA') || keys.has('KeyQ') ? -1 : keys.has('KeyD') || keys.has('KeyE') ? 1 : 0;
+    kb.throttle = keys.has('KeyW') || keys.has('Space') || keys.has('ArrowUp') ? 1 : 0;
+    kb.brake = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
+    kb.punch = keys.has('ArrowLeft') || keys.has('KeyQ') ? -1 : keys.has('ArrowRight') || keys.has('KeyE') ? 1 : 0;
     kb.kick = keys.has('KeyZ') || keys.has('KeyY') ? -1 : keys.has('KeyX') ? 1 : 0;
-    kb.nitro = keys.has('Space') || keys.has('ShiftLeft') || keys.has('KeyN');
+    kb.nitro = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyN');
     touch.throttle = pressed.gas ? 1 : 0;
     touch.brake = pressed.brake ? 1 : 0;
     touch.punch = pressed.punchL ? -1 : pressed.punchR ? 1 : 0;

@@ -309,7 +309,7 @@ export function buildGrass(track, terrain, theme, quality, hw, verge) {
   mat.customProgramCacheKey = () => 'grass' + fadeFar;
   const sandy = !!theme.mesas;
   const tints = sandy ? [0xb89a5a, 0xa08850, 0xc8ab6a] : theme.grass;
-  const perMetre = (quality === 'high' ? 14 : 7) * (sandy ? 0.2 : 1);
+  const perMetre = (quality === 'high' ? 24 : 11) * (sandy ? 0.2 : 1);
   const blocks = [];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3(), w = {}, col = new THREE.Color();
   for (let s0 = 0; s0 < track.length; s0 += GRASS_BLOCK) {

@@ -56,7 +56,7 @@ export function createMenus(root, device) {
           <button class="btn" data-action="help">Steuerung</button>
         </div>
         ${statusBar(save)}
-        ${device.touch ? '<p class="hint">Tipp: Zum Home-Bildschirm hinzufügen für Vollbild.</p>' : '<p class="hint">Pfeiltasten fahren · A / D schlagen · C Kamera · P Pause</p>'}
+        ${device.touch ? '<p class="hint">Tipp: Zum Home-Bildschirm hinzufügen für Vollbild.</p>' : '<p class="hint">W / Leertaste Gas · S Bremse · A / D lenken · ← → schlagen · Shift Nitro</p>'}
       </div>`, on, 'dim-light');
   }
 
@@ -140,13 +140,13 @@ export function createMenus(root, device) {
   function help(on) {
     const kb = `
       <table class="keys">
-        <tr><td><kbd>↑</kbd></td><td>Gas</td></tr>
-        <tr><td><kbd>↓</kbd></td><td>Bremse</td></tr>
-        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Lenken</td></tr>
-        <tr><td><kbd>A</kbd> / <kbd>Q</kbd></td><td>Schlag nach links</td></tr>
-        <tr><td><kbd>D</kbd> / <kbd>E</kbd></td><td>Schlag nach rechts</td></tr>
+        <tr><td><kbd>W</kbd> / <kbd>Leertaste</kbd></td><td>Gas</td></tr>
+        <tr><td><kbd>S</kbd></td><td>Bremse</td></tr>
+        <tr><td><kbd>A</kbd> <kbd>D</kbd></td><td>Lenken</td></tr>
+        <tr><td><kbd>←</kbd></td><td>Schlag nach links</td></tr>
+        <tr><td><kbd>→</kbd></td><td>Schlag nach rechts</td></tr>
         <tr><td><kbd>Y</kbd> / <kbd>Z</kbd> · <kbd>X</kbd></td><td>Tritt links · rechts</td></tr>
-        <tr><td><kbd>Leertaste</kbd> / <kbd>Shift</kbd></td><td>Nitro</td></tr>
+        <tr><td><kbd>Shift</kbd> / <kbd>N</kbd></td><td>Nitro</td></tr>
         <tr><td><kbd>C</kbd></td><td>Kamera wechseln</td></tr>
         <tr><td><kbd>P</kbd> / <kbd>Esc</kbd></td><td>Pause</td></tr>
         <tr><td><kbd>M</kbd></td><td>Ton an/aus</td></tr>
@@ -192,7 +192,7 @@ export function createMenus(root, device) {
       </div>`, on, 'dim');
   }
 
-  function results(race, res, outcome, save, on) {
+  function results(race, res, outcome, save, on, canReplay = false) {
     const st = race.standings();
     const head = res.busted ? '<h1 class="bad">VERHAFTET!</h1>'
       : res.wrecked ? '<h1 class="bad">TOTALSCHADEN!</h1>'
@@ -225,6 +225,7 @@ export function createMenus(root, device) {
         <div class="menu-buttons row">
           <button class="btn primary big" data-action="continue">Weiter</button>
           <button class="btn" data-action="again">Nochmal fahren</button>
+          ${canReplay ? '<button class="btn" data-action="replay">🎬 Wiederholung</button>' : ''}
         </div>
       </div>`, on, 'dim');
   }

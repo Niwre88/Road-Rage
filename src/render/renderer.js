@@ -6,6 +6,7 @@ import { buildScenery } from './scenery.js';
 import { createBikeModel, weaponGeometries } from './bikeModel.js';
 import { createCarModel, updateCarFx } from './carModel.js';
 import { themeOf, weatherTheme } from './themes.js';
+import { createSkidMarks, createSpectators } from './details.js';
 import { createRain, createSplashes, createStreetLamps, addVehicleGlows, createLightning } from './weatherFx.js';
 import { createPost } from './post.js';
 import { wind } from './vegetation.js';
@@ -131,6 +132,8 @@ export function createRenderer(canvas, device) {
         o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
       });
     }
+    const details = { skid: createSkidMarks(race.track, quality, !!theme.wet), crowd: createSpectators(race.track, terrain, race.finishS, quality, seed, theme.night) };
+    ns.add(details.skid.mesh, details.crowd.group);
     // weather / night
     const fx = { rain: null, splashes: null, lamps: null, spot: null, lightning: null, flash: 0, theme };
     if (theme.wet) {
@@ -152,7 +155,7 @@ export function createRenderer(canvas, device) {
     const bikes = new Map();
     for (const r of race.riders) bikes.set(r, makeBike(r, theme.night));
     const pickups = createPickups(ns, race);
-    const nworld = { race, pickups, theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(ns, theme), shake: 0, fx };
+    const nworld = { race, pickups, theme, sky, mountains, sun, hemi, road, terrain, scenery, bikes, cars: new Map(), cops: new Map(), envRT, camState: null, particles: createParticles(ns, theme), shake: 0, fx, details };
     ns.add(...[...bikes.values()].map((b) => b.root));
     await step(0.84, 'Shader');
     // compile every program up front (in parallel where the driver allows it) so the first seconds don't stutter
@@ -257,7 +260,9 @@ export function createRenderer(canvas, device) {
     const cs = world.camState || (world.camState = { x: p.x, s: p.s, y: 0, roll: 0 });
     cs.x += (p.x - cs.x) * Math.min(1, dt * (cockpit ? 20 : 5));
     cs.roll += ((cockpit ? -p.lean * 0.55 : -p.lean * 0.04) - cs.roll) * Math.min(1, dt * 6);
-    if (cockpit && p.state !== 'crash') {
+    if (view === 'replay') {
+      replayCamera(p, dt, track);
+    } else if (cockpit && p.state !== 'crash') {
       track.toWorld(p.s - 0.2, cs.x, w);
       track.sample(p.s, smp);
       camPos.set(w.x, smp.y + 1.55, w.z);
@@ -272,6 +277,13 @@ export function createRenderer(canvas, device) {
       track.toWorld(p.s + 10, cs.x * 0.95, w);
       camLook.set(w.x, track.sample(p.s + 10, smp).y + 1.0, w.z);
     }
+    if (view === 'replay') {
+      camera.position.copy(camPos);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(camLook);
+      camera.fov = world.rc.fov;
+      camera.updateProjectionMatrix();
+    } else {
     // shake on hits / off-road
     world.shake = Math.max(0, world.shake - dt * 2.5);
     const sh = world.shake * 0.25 + (p.offroad ? 0.04 * Math.min(1, p.speed / 20) : 0);
@@ -280,6 +292,7 @@ export function createRenderer(canvas, device) {
     camera.up.set(0, 1, 0);
     camera.lookAt(camLook);
     camera.rotateZ(cs.roll);
+    }
 
     // follow sky, mountains, ground plates, sun
     world.sky.mesh.position.copy(camera.position);
@@ -298,6 +311,60 @@ export function createRenderer(canvas, device) {
     world.pickups.update(dt, p, track);
     updateCarFx(performance.now() / 1000);
     syncWeather(dt, p, track);
+    world.details.skid.update(race, p.s);
+    world.details.crowd.update(dt, p.s);
+  }
+
+  // Replay director: trackside TV cameras, helicopter, low front shots and the chase cam, cut every few seconds.
+  const KINDS = ['tv', 'heli', 'low', 'tv', 'chase', 'side'];
+  const rv = new THREE.Vector3();
+  function replayCamera(p, dt, track) {
+    const rc = world.rc || (world.rc = { kind: 'tv', t: 0, dur: 0, n: 0, anchorS: 0, side: 1, h: 2, fov: 50, pos: new THREE.Vector3(), init: false });
+    rc.t += dt;
+    const hw = track.halfWidth;
+    const subjectPast = rc.kind === 'tv' && p.s > rc.anchorS + 10;
+    if (world.rcCut || rc.t > rc.dur || subjectPast) {
+      world.rcCut = false;
+      rc.n++;
+      rc.kind = KINDS[(rc.n * 7 + Math.floor(Math.random() * 2)) % KINDS.length];
+      rc.t = 0; rc.dur = 2.2 + Math.random() * 1.4;
+      rc.side = Math.random() < 0.5 ? -1 : 1;
+      rc.anchorS = p.s + Math.max(8, p.speed * 1.1) + Math.random() * 10;
+      rc.h = 1.4 + Math.random() * 2.6;
+      rc.init = false;
+    }
+    track.toWorld(p.s, p.x, w);
+    const py = track.sample(p.s, smp).y;
+    camLook.set(w.x, py + 0.9, w.z);
+    if (rc.kind === 'tv') {
+      track.toWorld(rc.anchorS, rc.side * (hw + 5.5), w);
+      rv.set(w.x, track.heightAt(rc.anchorS) + rc.h, w.z);
+      // zoom so the bike stays about the same size on screen
+      const d = rv.distanceTo(camLook);
+      rc.fov += (Math.max(14, Math.min(60, 900 / Math.max(6, d))) - rc.fov) * Math.min(1, dt * 4);
+    } else if (rc.kind === 'heli') {
+      track.toWorld(p.s - 11, p.x + rc.side * 7, w);
+      rv.set(w.x, py + 8, w.z);
+      rc.fov = 48;
+    } else if (rc.kind === 'low') {
+      track.toWorld(p.s + 4.2, p.x + rc.side * 1.4, w);
+      rv.set(w.x, track.heightAt(p.s + 4.2) + 0.42, w.z);
+      camLook.y -= 0.25;
+      rc.fov = 62;
+    } else if (rc.kind === 'side') {
+      track.toWorld(p.s + 1.5, p.x + rc.side * 4.2, w);
+      rv.set(w.x, py + 1.1, w.z);
+      rc.fov = 58;
+    } else {
+      track.toWorld(p.s - 5.5, p.x * 0.9, w);
+      rv.set(w.x, py + 2.1, w.z);
+      track.toWorld(p.s + 10, p.x, w);
+      camLook.set(w.x, track.sample(p.s + 10, smp).y + 1.0, w.z);
+      rc.fov = 64;
+    }
+    if (!rc.init || rc.kind === 'tv') { rc.pos.copy(rv); rc.init = true; }
+    else rc.pos.lerp(rv, Math.min(1, dt * 8));
+    camPos.copy(rc.pos);
   }
 
   // Glow sprites + road beam for a car at night (positions from the light geometry's bounds).
@@ -369,6 +436,8 @@ export function createRenderer(canvas, device) {
       return { x: (projV.x * 0.5 + 0.5) * canvas.clientWidth, y: (-projV.y * 0.5 + 0.5) * canvas.clientHeight, scale: 14 / Math.max(6, dist) };
     },
     shake(v) { if (world) world.shake = Math.max(world.shake, v); },
+    replayCut() { if (world) world.rcCut = true; },
+    replayEnd() { if (world) { world.rc = null; world.camState = null; } },
     puff(kind, race, rider) { if (world) world.particles.emit(kind, race.track, rider); },
     dispose() { disposeWorld(); if (post) { post.dispose(); post = null; } },
   };
@@ -474,7 +543,16 @@ function createParticles(scene, theme = {}) {
           }
         }
         for (const r of race.riders) {
-          if (r.state !== 'ride' || Math.abs(r.s - focus.s) > 120) continue;
+          if (Math.abs(r.s - focus.s) > 120) continue;
+          if (r.state === 'crash') {
+            if (r.speed > 5 && !r.offroad && !theme.wet && Math.random() < 0.8) {
+              track.toWorld(r.s, r.x, w);
+              const y = track.sample(r.s).y;
+              for (let i = 0; i < 3; i++) spawn(w.x, y + 0.15, w.z, 0xffa040, 0.11, 0.3 + Math.random() * 0.2, (Math.random() - 0.5) * 4, 0.6 + Math.random() * 2.2, (Math.random() - 0.5) * 4, 0.05, true);
+            }
+            continue;
+          }
+          if (r.state !== 'ride') continue;
           if (r.offroad && r.speed > 5) {
             track.toWorld(r.s - 0.8, r.x, w);
             const y = track.sample(r.s).y;

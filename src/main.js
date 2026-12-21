@@ -11,6 +11,7 @@ import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menus.js';
 import { WEAPON_NAMES, WEAPON_ICONS, WEAPONS } from './game/combat.js';
 import { pickWeather, weatherOf } from './game/weather.js';
+import { Recorder, Replay } from './game/replay.js';
 import { buildOnlineRace, HUMAN_COLORS, SEND_HZ, normalizeCode, EMOTES, TAUNTS } from './net/online.js';
 
 const FIXED = 1 / 60;
@@ -50,6 +51,20 @@ raceButtons.innerHTML = '<button data-b="cam" aria-label="Kamera">🎥</button><
   + '<button data-b="emotes" class="rb-online" aria-label="Sprüche">💬</button><div class="emote-row">'
   + EMOTES.map((e, i) => `<button data-b="emote" data-i="${i}">${e}</button>`).join('') + '</div>';
 uiRoot.appendChild(raceButtons);
+
+// replay overlay: label, current clip, skip / end
+const replayBar = document.createElement('div');
+replayBar.className = 'replay-bar';
+replayBar.innerHTML = '<div class="rp-tag"><i></i>WIEDERHOLUNG</div><div class="rp-title"></div><div class="rp-slow">ZEITLUPE</div>'
+  + '<div class="rp-buttons"><button data-r="skip">Weiter ⏭</button><button data-r="end">Beenden ✕</button></div>';
+uiRoot.appendChild(replayBar);
+replayBar.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-r]');
+  if (!b || !replay) return;
+  click();
+  if (b.dataset.r === 'skip') { if (!replay.nextClip()) endReplay(); else clipStarted(); }
+  else endReplay();
+});
 raceButtons.addEventListener('click', (e) => {
   const b = e.target.closest('[data-b]');
   if (!b) return;
@@ -101,6 +116,7 @@ let race = null;
 let demo = false;
 let acc = 0;
 let resultTimer = 0;
+let recorder = null, replay = null, replayBack = null;
 let lastTrackId = TRACKS[0].id;
 const throttle = { bump: 0, scrape: 0 };
 
@@ -173,6 +189,7 @@ async function launchRace(r) {
   showLoader(r.trackDef.name);
   slowT = 0;
   gfx.onLightning = (a) => { if (audio.thunder) audio.thunder(a); input.buzz(60, a * 0.4); };
+  recorder = new Recorder(r);
   if (!(await loadWorld(r, setLoad))) return false;
   hideLoader();
   hud.show(true);
@@ -531,12 +548,64 @@ function showResults() {
   raceButtons.classList.remove('on');
   audio.silenceEngines();
   if (outcome.prize) setTimeout(() => audio.sfx('cash'), 400);
-  menus.results(race, res, outcome, save, {
+  const handlers = {
     continue: () => { click(); goMenuTracks(); },
     again: () => { click(); startRace(lastTrackId); },
-  });
+    replay: () => { click(); startReplay(() => menus.results(race, res, outcome, save, handlers, canReplay())); },
+  };
+  menus.results(race, res, outcome, save, handlers, canReplay());
 }
 function goMenuTracks() { goMenu(); showTracks(); }
+
+// ---------- replay ----------
+function canReplay() { return !!(recorder && recorder.race === race && recorder.frames.length > 20 && !race.online); }
+function startReplay(back) {
+  if (!canReplay()) return;
+  replay = new Replay(recorder);
+  if (replay.done) { replay = null; return; }
+  replayBack = back;
+  mode = 'replay';
+  menus.hide();
+  hud.show(false);
+  audio.silenceEngines();
+  replayBar.classList.add('on');
+  clipStarted();
+}
+function clipStarted() {
+  gfx.replayCut();
+  const c = replay.clip;
+  const e = c && c.event;
+  const name = (id) => (race.byId(id) || {}).name || '?';
+  let title = 'Zieleinlauf';
+  if (e && e.type === 'ko') title = `K.O.! ${name(e.a)} erwischt ${name(e.b)}`;
+  else if (e && e.type === 'crash') title = `Sturz: ${name(e.b)}`;
+  else if (e && e.type === 'hit') title = `${name(e.a)} gegen ${name(e.b)}`;
+  else if (e && e.type === 'finish') title = `Zieleinlauf – Platz ${e.place}`;
+  replayBar.querySelector('.rp-title').textContent = `${replay.i + 1}/${replay.clips.length} · ${title}`;
+}
+function stepReplay(dt) {
+  const i = replay.i;
+  const more = replay.step(dt);
+  if (!more) { endReplay(); return; }
+  if (replay.i !== i) clipStarted();
+  for (const e of replay.happened || []) {
+    const b = race.byId(e.b);
+    if (!b) continue;
+    if (e.type === 'ko' || e.type === 'hit') { gfx.puff('hit', race, b); audio.sfx(e.type === 'ko' ? 'knockout' : e.kick ? 'kick' : e.weapon ? 'hitHeavy' : 'hit'); }
+    if (e.type === 'crash') { gfx.puff('crash', race, b); audio.sfx('crash'); }
+  }
+  replayBar.classList.toggle('slow', replay.rate < 0.6);
+  gfx.sync(race, dt * replay.rate, 'replay', replay.focus);
+}
+function endReplay() {
+  if (!replay) return;
+  replay.restore();
+  replay = null;
+  replayBar.classList.remove('on', 'slow');
+  gfx.replayEnd();
+  mode = 'result';
+  if (replayBack) replayBack();
+}
 
 // Online: the race keeps running behind the results (others may still be riding), so refresh the table.
 let resultsFinished = 0, spectate = null;
@@ -633,6 +702,11 @@ function frame(now) {
     if (a.startsWith('emote') && mode === 'race' && race.online) sendEmote(+a.slice(5) - 1);
   }
 
+  if (mode === 'replay') {
+    stepReplay(dt);
+    gfx.render(dt);
+    return;
+  }
   if (!bgWorker) simStep(dt);
   hud.updateBubbles(dt, (r) => gfx.project(r));
   const watching = mode === 'result' && race.online && spectate ? spectate : null;
@@ -653,6 +727,7 @@ function simStep(dt, maxSteps = 4) {
       acc -= FIXED; steps++;
     }
     if (steps === maxSteps) acc = 0;
+    if (!demo && recorder && recorder.race === race && (mode === 'race' || mode === 'result')) recorder.capture();
     if (!demo && mode === 'race') watchPerf(dt);
     if (online) netTick(dt);
     if (demo) {
