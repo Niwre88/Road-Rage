@@ -299,6 +299,48 @@ function liveryTexture(color, accent, number, isCop) {
   return t;
 }
 
+// ---------- leather grain: pebbled bumps + a few creases, as a tiling normal map ----------
+let leatherTex = null;
+function leatherNormal() {
+  if (leatherTex) return leatherTex;
+  const S = 128, hgt = new Float32Array(S * S);
+  const rnd = mulberryLite(77);
+  // pebbles: soft cells around random points (tileable by wrapping the distance)
+  const pts = Array.from({ length: 260 }, () => [rnd() * S, rnd() * S, 2 + rnd() * 2.5]);
+  for (const [px, py, r] of pts) {
+    const R = Math.ceil(r + 1);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = ((Math.round(px) + dx) % S + S) % S, y = ((Math.round(py) + dy) % S + S) % S;
+      const d = Math.hypot(Math.round(px) + dx - px, Math.round(py) + dy - py) / r;
+      if (d < 1) hgt[y * S + x] = Math.max(hgt[y * S + x], Math.sqrt(1 - d * d));
+    }
+  }
+  // creases: a few long thin grooves along the limbs
+  for (let k = 0; k < 6; k++) {
+    const x0 = rnd() * S, w = 0.8 + rnd();
+    for (let y = 0; y < S; y++) for (let dx = -3; dx <= 3; dx++) {
+      const x = ((Math.round(x0 + Math.sin(y * 0.05 + k) * 4) + dx) % S + S) % S;
+      hgt[y * S + x] -= Math.exp(-(dx * dx) / (w * w)) * 0.6;
+    }
+  }
+  const data = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const hx = hgt[y * S + (x + 1) % S] - hgt[y * S + (x + S - 1) % S];
+    const hy = hgt[((y + 1) % S) * S + x] - hgt[((y + S - 1) % S) * S + x];
+    const n = new THREE.Vector3(-hx * 1.5, -hy * 1.5, 1).normalize();
+    const i = (y * S + x) * 4;
+    data[i] = (n.x * 0.5 + 0.5) * 255; data[i + 1] = (n.y * 0.5 + 0.5) * 255; data[i + 2] = (n.z * 0.5 + 0.5) * 255; data[i + 3] = 255;
+  }
+  leatherTex = new THREE.DataTexture(data, S, S);
+  leatherTex.wrapS = leatherTex.wrapT = THREE.RepeatWrapping;
+  leatherTex.repeat.set(6, 6);
+  leatherTex.generateMipmaps = true; leatherTex.minFilter = THREE.LinearMipmapLinearFilter; leatherTex.magFilter = THREE.LinearFilter;
+  leatherTex.needsUpdate = true;
+  leatherTex.userData.shared = true;
+  return leatherTex;
+}
+function mulberryLite(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
 // ---------- two-bone IK ----------
 // Root joint at S reaches for T with bones a (root→mid) and b (mid→end), the middle joint bending
 // towards `pole`. Writes the root bone's orientation (its -y along the first bone, the second bone
@@ -368,7 +410,7 @@ function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c) {
   const legs = {};
   const sole = 0x121212, bootC = isCop ? 0x111111 : 0xe8e8e8;
   // leather: main colour, a white racing stripe down the outer side, darker panels inside
-  const suit = (main, stripe, inner) => (t, out) => (out > 0.9 ? stripe : out < -0.6 ? inner : main);
+  const suit = (main, stripe, inner) => (t, out) => (out > 0.97 ? stripe : out < -0.6 ? inner : main);
   const legInner = new THREE.Color(leg).multiplyScalar(0.6).getHex();
   // each bone hangs along -y from its joint; the IK in the rig bends the knee (shin swings to +z)
   for (const sx of [-1, 1]) {
@@ -473,7 +515,7 @@ function sharedMaterials(quality) {
     lights: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2.2, 2.2, 2.2) }),
     weapon: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }),
     // leather: a soft sheen at grazing angles on high quality
-    rider: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.05, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.5, 0.5, 0.52) })
+    rider: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.0, clearcoat: 0.35, clearcoatRoughness: 0.35, normalMap: leatherNormal(), normalScale: new THREE.Vector2(0.35, 0.35) })
       : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.08 }),
     helmet: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.08 })
       : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.15 }),
@@ -606,7 +648,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
 
   root.traverse((o) => { if (o.isMesh && o !== blob && o.material !== M.lights) o.castShadow = true; });
 
-  const state = { wheelRot: 0, t: 0, prevSpeed: 0, accel: 0, headYaw: 0, hang: 0, crash: null };
+  const state = { wheelRot: 0, t: 0, prevSpeed: 0, accel: 0, headYaw: 0, hang: 0, crash: null, footDown: 1 };
   const ridePose = (side, tuck = 0) => {
     const a = arms[side];
     a.shoulder.rotation.set(1.25 + tuck * 0.25, 0, side * 0.28);
@@ -762,7 +804,10 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     const bob = Math.sin(state.t * (5 + speedF * 9)) * 0.006 * (0.3 + speedF);
     pelvis.position.set(HIP[0], HIP[1] + bob, HIP[2]);
     // tuck behind the screen at speed, sit up when braking
-    let chestX = -tuck * 0.2 + braking * 0.16, chestY = 0, chestZ = -hang * 0.11;
+    // at a standstill (grid, countdown) the left foot goes down on the tarmac and the rider sits up
+    state.footDown = smooth(state.footDown, r.speed < 1.5 ? 1 : 0, r.speed < 1.5 ? 3 : 6, dt);
+    const fd = state.footDown;
+    let chestX = -tuck * 0.2 + braking * 0.16 + fd * 0.12, chestY = 0, chestZ = -hang * 0.11 + fd * 0.04;
     // kick: lean away from the kicking leg for balance
     if (r.kickT > 0 && r.kickSide) { const p = 1 - r.kickT / 0.46; chestZ += -r.kickSide * Math.sin(Math.min(1, p / 0.6) * Math.PI) * 0.16; }
     // hit: jerk and shake (before the IK, so the hands stay on the bars)
@@ -818,6 +863,10 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
         // knees forward against the tank; the inside knee opens out towards the kerb
         const kneeOut = side === inside ? ah : 0;
         pole.set(side * (0.25 + kneeOut * 1.4), 0.1, -1);
+        if (side === -1 && fd > 0.01) {
+          target.lerp(tmpV.set(-0.4, 0.075, 0.12).sub(rider.position), fd);
+          pole.lerp(tmpV.set(-0.7, 0.2, -1), fd);
+        }
         if (r.kickT > 0 && r.kickSide === side) {
           const p = 1 - r.kickT / 0.46;
           lift.set(side * 0.14, 0.24, -0.2).add(target);
