@@ -192,10 +192,10 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   const kinds = [...new Set(theme.trees)];
   const protos = Object.fromEntries(kinds.map((k) => [k, treePrototype(k, renderer, quality, !!theme.snowTrees)]));
   const buckets = {};
-  const place = (kind, s, lat, scale, rot, tint) => {
+  const place = (kind, s, lat, scale, rot, tint, noShadow = false) => {
     const b = Math.floor(s / BLOCK);
-    const key = kind + ':' + b;
-    (buckets[key] ||= { kind, items: [] }).items.push({ s, lat, scale, rot, tint });
+    const key = kind + ':' + b + (noShadow ? ':ns' : '');
+    (buckets[key] ||= { kind, items: [], noShadow }).items.push({ s, lat, scale, rot, tint });
   };
   const occupied = []; // houses reserve space
   for (let s = 20; s < track.length; s += 6 / density) {
@@ -213,6 +213,20 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
       place(kind, s + randRange(rng, -2, 2), lat, randRange(rng, 0.75, 1.35), rng() * Math.PI * 2, randRange(rng, 0.85, 1.15));
     }
   }
+  // forest themes: a dense band of conifers lining the road (a real wall of trees, broken by clearings)
+  if ((theme.id === 'forest' || theme.id === 'snow') && quality === 'high') {
+    const conifers = theme.trees.filter((k) => k === 'pine' || k === 'fir');
+    for (let s = 20; s < track.length; s += 7 / density) {
+      for (const side of [-1, 1]) {
+        const clearing = fbm2(s * 0.006, side * 7 + 3, terrain.seed + 11, 2);
+        if (clearing < 0.42 || rng() > 0.75) continue;
+        const d = 10 + Math.pow(rng(), 0.9) * 42;
+        const lat = terrain.clampLateral(Math.round(s / track.step), side * (hw + VERGE + d));
+        if (Math.abs(lat) < hw + 9) continue;
+        place(pick(rng, conifers), s + randRange(rng, -1.5, 1.5), lat, randRange(rng, 0.8, 1.4), rng() * Math.PI * 2, randRange(rng, 0.8, 1.1), true);
+      }
+    }
+  }
   // extra rocks
   if (theme.rocks > 0 && !kinds.includes('rock')) protos.rock = treePrototype('rock', renderer, quality, !!theme.snowTrees);
   for (let s = 30; s < track.length; s += 40) {
@@ -225,7 +239,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
   const col = new THREE.Color();
   for (const key in buckets) {
-    const { kind, items } = buckets[key];
+    const { kind, items, noShadow } = buckets[key];
     for (const part of protos[kind]) {
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, items.length);
       items.forEach((it, k) => {
@@ -239,7 +253,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
         if (part.tint) mesh.setColorAt(k, col.setRGB(it.tint * (0.92 + ((it.rot * 3) % 1) * 0.1), it.tint, it.tint * (0.9 + ((it.rot * 5) % 1) * 0.15)));
       });
       mesh.computeBoundingSphere();
-      mesh.castShadow = castTrees;
+      mesh.castShadow = castTrees && !noShadow;
       mesh.receiveShadow = kind === 'rock';
       group.add(mesh);
     }
