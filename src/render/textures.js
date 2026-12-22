@@ -487,6 +487,26 @@ export function pavingTexture(renderer) {
   });
 }
 
+// Road paint with wear: white with alpha holes (alphaTest) where tyres scrubbed it off. 256 px = 4 m.
+export function wornPaintTexture(renderer) {
+  return cached('wornPaint', () => {
+    const S = 256;
+    const f = fbmField(S, 32, 4, 909);
+    const [c] = dataCanvas(S, S, (d) => {
+      for (let i = 0; i < S * S; i++) {
+        // wheel tracks (two per lane across u) wear the paint more
+        const x = i % S, lane = (x / S) * 4 % 1;
+        const track = Math.exp(-(((lane - 0.28) / 0.09) ** 2)) + Math.exp(-(((lane - 0.72) / 0.09) ** 2));
+        const v = f[i] - track * 0.14;
+        const a = v > 0.3 ? 255 : 0;
+        const t = 225 + Math.floor(f[i] * 30);
+        d[i * 4] = t; d[i * 4 + 1] = t; d[i * 4 + 2] = t - 4; d[i * 4 + 3] = a;
+      }
+    });
+    return finish(c, renderer);
+  });
+}
+
 export function checkerTexture(renderer) {
   const [c, ctx] = canvas(256, 64);
   for (let y = 0; y < 4; y++) for (let x = 0; x < 16; x++) {

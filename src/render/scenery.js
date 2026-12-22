@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange, pick } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { VERGE } from './road.js';
-import { signTexture, bannerTexture, houseWallTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture, pavingTexture } from './textures.js';
+import { signTexture, bannerTexture, houseWallTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture, pavingTexture, wornPaintTexture } from './textures.js';
 import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
@@ -685,6 +685,34 @@ function buildSidewalks(group, track, terrain, renderer, finishS) {
     group.add(m);
     return m;
   };
+  // zebra crossings every few hundred metres: white bars along the driving direction, worn by tyres
+  const zp = [], zuv = [], zi = [], smp = {};
+  for (let s0 = 180; s0 < end - 60; s0 += 260 + ((s0 * 7919) % 140)) {
+    for (let x = -hw + 0.35; x + 0.5 <= hw - 0.3; x += 1.0) {
+      const b0 = zp.length / 3;
+      for (let k = 0; k <= 4; k++) {
+        const s = s0 + k;
+        track.sample(s, smp);
+        for (const lat of [x, x + 0.5]) {
+          track.toWorld(s, lat, w);
+          zp.push(w.x, smp.y + 0.012, w.z);
+          zuv.push((lat + hw) / 4, s / 4);
+        }
+        if (k < 4) { const a = b0 + k * 2; zi.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+      }
+    }
+  }
+  if (zp.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(zp, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(zuv, 2));
+    g.setIndex(zi);
+    g.computeVertexNormals();
+    const zm = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xdcdad2, map: wornPaintTexture(renderer), alphaTest: 0.5, roughness: 0.55, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    zm.receiveShadow = true;
+    zm.frustumCulled = false;
+    group.add(zm);
+  }
   mk(walk, new THREE.MeshStandardMaterial({ map: pavingTexture(renderer), roughness: 0.85, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   mk(kerb, new THREE.MeshStandardMaterial({ color: 0xb4b2ac, roughness: 0.7, metalness: 0, side: THREE.DoubleSide }));
 }
