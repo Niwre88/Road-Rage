@@ -12,7 +12,7 @@ export const THEMES = {
     skyTop: 0x1c64c8, skyHorizon: 0xcfe7f7, fog: 0xd2e6f2, fogNear: 150, fogFar: 1300,
     sun: { color: 0xfff4e0, intensity: 3.2, dir: [0.5, 0.7, -0.45] }, hemi: [0xd6ecff, 0x6f8a50, 1.15],
     grass: [0x6f8f42, 0x86a050, 0x5d7c38], far: 0x7a9260, verge: 0xcbb98d, hills: 55, hillScale: 1 / 220,
-    mountains: [0x8aa0b0, 0xa8bccb], clouds: 0.35, trees: ['palm', 'pine', 'bush'], treeDensity: 0.7,
+    mountains: [0x74889c, 0x768f70], clouds: 0.35, trees: ['palm', 'pine', 'bush'], treeDensity: 0.7,
     houses: 0.45, fences: 0.2, rails: 0.75, poles: 0.3, rocks: 0.35, crops: 0, water: { side: -1, color: 0x1a5f86, level: -14 }, sunDisk: 1,
     grade: { saturation: 1.05, contrast: 1.06 },
   },
