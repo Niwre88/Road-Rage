@@ -96,7 +96,7 @@ export function createMenus(root, device) {
   function garage(save, on) {
     const ti = tradeIn(save);
     const maxTop = Math.max(...BIKES.map((b) => b.topSpeed));
-    const shot = (b, own) => (on.thumb ? on.thumb(own && save.paint != null ? save.paint : b.color, b.accent) : '');
+    const shot = (b, own) => (on.thumb ? on.thumb(own && save.paint != null ? save.paint : b.color, b.accent, b.cls === 'Einsteiger' ? 'naked' : 'sport') : '');
     const rows = BIKES.map((b) => {
       const own = b.id === save.bikeId;
       const cost = Math.max(0, b.price - ti);

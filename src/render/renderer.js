@@ -187,7 +187,7 @@ export function createRenderer(canvas, device) {
   }
   function makeBikeModel(r) {
     const helmet = r.isPlayer ? 0xffd23f : new THREE.Color(r.color).offsetHSL(0.08, 0, 0.12).getHex();
-    return createBikeModel({ color: r.isPlayer && r.paint != null ? r.paint : r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1, kind: !r.isPlayer && !r.isCop && r.id % 3 === 1 ? 'naked' : 'sport' });
+    return createBikeModel({ color: r.isPlayer && r.paint != null ? r.paint : r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1, kind: r.isCop ? 'sport' : (r.bike && r.bike.cls === 'Einsteiger') || (!r.isPlayer && !r.human && r.id % 3 === 1) ? 'naked' : 'sport' });
   }
 
   const w = {}, smp = {};
@@ -458,12 +458,12 @@ export function createRenderer(canvas, device) {
   // Studio shot of a bike for the garage cards, rendered once per livery with the game's own renderer and
   // cached as an image (no rider, three-quarter front view, soft key + rim light on a dark backdrop).
   const thumbs = new Map();
-  function bikeThumb(color, accent) {
-    const key = color + ':' + accent;
+  function bikeThumb(color, accent, kind = 'sport') {
+    const key = color + ':' + accent + ':' + kind;
     if (thumbs.has(key)) return thumbs.get(key);
     const W = 420, H = 150;
     const sc = new THREE.Scene();
-    const m = createBikeModel({ color, accent, riderColor: 0x222222, helmetColor: 0x222222, quality: 'high', number: 0 });
+    const m = createBikeModel({ color, accent, riderColor: 0x222222, helmetColor: 0x222222, quality: 'high', number: 0, kind });
     m.update({ speed: 0.5, lean: 0, wobble: 0, punchT: 0, punchSide: 0, state: 'ride', hitFlash: 0 }, 1 / 60, {});
     m.rider.visible = false;
     m.root.rotation.y = -1.95;
