@@ -100,7 +100,9 @@ export function createTerrainModel(track, theme, seed, quality = 'high') {
     let y = base - 0.2 + ditch + ((n1 - 0.28) * theme.hills + (n2 - 0.5) * 2.5) * smoothstep(5, 110, d) + smoothstep(0, 6, d) * 0.4;
     if (d <= 0) y -= 1.2;   // under another stretch's road surface: keep well below it
     if (water && Math.sign(lat) === water.side) {
-      y = y + (water.level - 7 - y) * smoothstep(6, 40, dOwn);
+      // slope down to a flat beach a little above the water, then the seabed drops away
+      y = y + (water.level + 0.9 - y) * smoothstep(6, 30, dOwn);
+      y = y + (water.level - 7 - y) * smoothstep(38, 70, dOwn);
     }
     return y;
   }
@@ -181,7 +183,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
   if (theme.wet) wetRoad(roadMat, theme.wet, theme.night);
   const vergeMat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normalMap, roughness: 0.95, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   if (theme.snow) { snowCover(roadMat, 'road'); snowCover(vergeMat, 'verge'); }
-  const terrainMat = terrainMaterial(grass, dirt, rock, quality, theme);
+  const terrainMat = terrainMaterial(grass, dirt, rock, quality, theme, terrain.water);
   const hw = track.halfWidth;
   const n = track.count;
   const tmp = {}, w = {};
@@ -328,7 +330,7 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
 // (x = rock, y = dirt, z = field allowed, w = haze). On top, per pixel in world space: large dry/lush
 // zones so meadows are not one flat green, and crop fields with sharp edges and furrows.
 const FIELD_COLS = [0xc9b14a, 0x8a6a38, 0x6f9a38, 0xb8a050, 0x4e7a2a, 0xa07c46];
-function terrainMaterial(grass, dirt, rock, quality, theme = {}) {
+function terrainMaterial(grass, dirt, rock, quality, theme = {}, water = null) {
   const m = new THREE.MeshStandardMaterial({ map: grass.map, normalMap: quality === 'low' ? null : grass.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, metalness: 0, vertexColors: true });
   const macro = theme.snow ? 0.3 : theme.id === 'desert' ? 0.55 : theme.id === 'city' ? 0.6 : 1;
   m.onBeforeCompile = (sh) => {
@@ -338,6 +340,7 @@ function terrainMaterial(grass, dirt, rock, quality, theme = {}) {
     sh.uniforms.cropAmt = { value: theme.crops || 0 };
     sh.uniforms.macroAmt = { value: macro };
     sh.uniforms.wetAmt = { value: theme.wet ? 1 : 0 };
+    sh.uniforms.waterLvl = { value: water ? water.level : -1e6 };
     sh.uniforms.farCol = { value: new THREE.Color(theme.far || 0x607050) };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;\nvarying vec3 vWP;')
@@ -351,6 +354,7 @@ function terrainMaterial(grass, dirt, rock, quality, theme = {}) {
         uniform float macroAmt;
         uniform vec3 farCol;
         uniform float wetAmt;
+        uniform float waterLvl;
         varying vec4 vSplat;
         varying vec3 vWP;
         float tHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -395,7 +399,17 @@ function terrainMaterial(grass, dirt, rock, quality, theme = {}) {
         diffuseColor.rgb *= groundC;
         // soaked ground: darker, a little less saturated
         float wl = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(wl), diffuseColor.rgb, 0.85) * 0.7, wetAmt);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(wl), diffuseColor.rgb, 0.85) * 0.7, wetAmt);
+        // beach along the waterline: dry sand, a dark wet band where the waves reach, ripples of drift
+        if (waterLvl > -1e5) {
+          float hw = vWP.y - waterLvl + (tNoise(vWP.xz * 0.08) - 0.5) * 1.6;
+          float beach = 1.0 - smoothstep(2.2, 3.6, hw);
+          float grain = 0.88 + 0.24 * tNoise(vWP.xz * 1.7) + 0.06 * sin(vWP.x * 1.3 + vWP.z * 0.7 + tNoise(vWP.xz * 0.3) * 6.0);
+          vec3 sand = vec3(0.84, 0.76, 0.58) * grain;
+          sand = mix(sand, vec3(0.5, 0.45, 0.36) * grain, 1.0 - smoothstep(0.1, 0.9, hw));
+          sand = mix(sand, vec3(0.92, 0.93, 0.9), smoothstep(0.05, 0.0, abs(hw - 0.12)) * 0.6);   // foam line
+          diffuseColor.rgb = mix(diffuseColor.rgb, sand, beach);
+        }`)
       .replace('#include <color_fragment>', '');
   };
   m.customProgramCacheKey = () => 'terrain-splat2|' + macro + '|' + (theme.crops || 0);

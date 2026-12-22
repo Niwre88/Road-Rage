@@ -113,6 +113,7 @@ export function createRenderer(canvas, device) {
     const seed = race.trackDef.seed;
     await step(0.14, 'Gelände');
     const terrain = createTerrainModel(race.track, theme, seed, quality);
+    if (import.meta.env && import.meta.env.DEV) window.__terrain = terrain;
     await step(0.26, 'Asphalt');
     const road = buildRoad(race.track, theme, terrain, renderer, quality);
     ns.add(road.group);
