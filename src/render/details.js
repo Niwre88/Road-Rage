@@ -223,3 +223,74 @@ export function createSpectators(track, terrain, finishS, quality, seed = 1, nig
     },
   };
 }
+
+// ---------- birds ----------
+// A couple of loose flocks gliding and flapping high over the landscape (day, dry weather only). Each bird
+// is two wing triangles; the vertex shader beats the wings with a per-bird phase. The flocks drift and are
+// re-placed ahead of the camera when they fall behind or too far away.
+const birdUniforms = { uT: { value: 0 } };
+export function createBirds(count = 22, seed = 3) {
+  const rng = mulberry32(seed ^ 0xb1d5);
+  // body + wings in local space: wingspan ~1 m, the bird flies along -z
+  const pos = [], wing = [];
+  const tri = (a, b, c, wa, wb, wc) => { pos.push(...a, ...b, ...c); wing.push(wa, wb, wc); };
+  for (const sd of [-1, 1]) {
+    tri([0, 0, -0.12], [0, 0, 0.12], [sd * 0.55, 0.0, 0.08], 0, 0, sd);          // wing (tip marked)
+    tri([0, 0, -0.12], [sd * 0.55, 0.0, 0.08], [sd * 0.28, 0, -0.02], 0, sd, sd * 0.5);
+  }
+  tri([0, 0.02, -0.2], [-0.04, 0, 0.18], [0.04, 0, 0.18], 0, 0, 0);               // body
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('wing', new THREE.Float32BufferAttribute(wing, 1));
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshBasicMaterial({ color: 0x23262b, side: THREE.DoubleSide, fog: true });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = birdUniforms.uT;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uT;\nattribute float wing;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ph = float(gl_InstanceID) * 2.17;
+        // flap in bursts, glide in between
+        float burst = smoothstep(-0.2, 0.4, sin(uT * 0.7 + ph));
+        float beat = sin(uT * 11.0 + ph) * 0.9 * burst + 0.12;
+        transformed.y += abs(wing) * beat * 0.5 * (abs(wing) > 0.75 ? 1.0 : 0.55);`);
+  };
+  mat.customProgramCacheKey = () => 'birds';
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  mesh.frustumCulled = false;
+  const flocks = [0, 1].map(() => ({ c: new THREE.Vector3(), v: new THREE.Vector3(), placed: false }));
+  const offs = Array.from({ length: count }, (_, i) => ({ f: i % 2, o: new THREE.Vector3((rng() - 0.5) * 16, (rng() - 0.5) * 5, (rng() - 0.5) * 16), w: rng() * 6 }));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(1.9, 1.9, 1.9), fwd = new THREE.Vector3();
+  return {
+    mesh,
+    update(dt, camera) {
+      birdUniforms.uT.value += dt;
+      const t = birdUniforms.uT.value;
+      camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+      flocks.forEach((F, k) => {
+        const d = F.c.distanceTo(camera.position);
+        const ahead = p.copy(F.c).sub(camera.position).dot(fwd);
+        if (!F.placed || d > 320 || ahead < -40) {
+          // new flock somewhere ahead, crossing the view
+          const side = k ? 1 : -1;
+          F.c.copy(camera.position).addScaledVector(fwd, 90 + rng() * 90);
+          const lat = 25 + rng() * 50;
+          F.c.x += -fwd.z * side * lat; F.c.z += fwd.x * side * lat;
+          F.c.y = camera.position.y + 16 + rng() * 18;
+          F.v.set(-fwd.z * -side, 0, fwd.x * -side).multiplyScalar(7 + rng() * 4).addScaledVector(fwd, 2);
+          F.placed = true;
+        }
+        F.c.addScaledVector(F.v, dt);
+      });
+      offs.forEach((b, i) => {
+        const F = flocks[b.f];
+        p.copy(F.c).add(b.o);
+        p.x += Math.sin(t * 0.5 + b.w) * 2.5; p.y += Math.sin(t * 0.8 + b.w * 1.7) * 1.2; p.z += Math.cos(t * 0.45 + b.w) * 2.5;
+        e.set(Math.sin(t * 0.8 + b.w) * 0.15, Math.atan2(-F.v.x, -F.v.z), Math.sin(t * 0.6 + b.w) * 0.25, 'YXZ'); q.setFromEuler(e);
+        m4.compose(p, q, sc);
+        mesh.setMatrixAt(i, m4);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
