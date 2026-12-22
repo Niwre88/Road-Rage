@@ -44,7 +44,7 @@ button { font: inherit; color: inherit; }
   padding: calc(16px + var(--sa-t)) calc(16px + var(--sa-r)) calc(16px + var(--sa-b)) calc(16px + var(--sa-l));
   background: linear-gradient(180deg, rgba(8,10,14,.55), rgba(8,10,14,.82)); }
 .menus.on { display: flex; align-items: center; justify-content: center; animation: fade .25s; }
-.menus.dim-light { background: radial-gradient(ellipse at 50% 40%, rgba(8,10,14,.15), rgba(8,10,14,.7)); }
+.menus.dim-light { background: radial-gradient(ellipse at 50% 42%, rgba(8,10,14,.06), rgba(8,10,14,.6)); }
 .menus.dim { background: rgba(8,10,14,.72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 .screen { width: min(1100px, 100%); margin: auto; display: flex; flex-direction: column; gap: 14px; }

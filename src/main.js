@@ -158,7 +158,7 @@ function newRace(trackId, isDemo = false) {
     bikeDamage: isDemo ? 0 : save.bikeDamage,
     seed: (Date.now() % 100000) | 0,
     playerName: 'Du',
-    weather: isDemo ? 'random' : (save.settings.weather || 'random'),
+    weather: isDemo ? (Math.random() < 0.75 ? 'clear' : 'night') : (save.settings.weather || 'random'),   // the title backdrop should look inviting, never foggy
     tune: isDemo ? null : save.tune,
     paint: isDemo ? null : save.paint,
     nemesis: isDemo ? null : nemesisOf(save),
