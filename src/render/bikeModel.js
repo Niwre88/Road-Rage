@@ -115,13 +115,14 @@ const rbox = (w, h, d, r, x, y, z) => T(new RoundedBoxGeometry(w, h, d, 2, r), x
 const ellipsoid = (rx, ry, rz, x, y, z, ws = 16, hs = 12) => T(new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz), x, y, z);
 
 // ---------- shared bike geometry ----------
-let shared = null;
-function sharedGeometries() {
-  if (shared) return shared;
+const sharedByKind = {};
+function sharedGeometries(kind = 'sport') {
+  if (sharedByKind[kind]) return sharedByKind[kind];
+  const naked = kind === 'naked';
   // fairing + tank + tail as one loft (painted with the livery). Sport-bike silhouette: a sharp nose,
   // deep side panels in front of the engine, cut away behind them so engine and frame show,
   // a raised tank and a thin upswept tail. Higher superellipse exponents give crisper edges.
-  const body = loft([
+  const body = naked ? nakedBody() : loft([
     { z: -1.12, cy: 0.755, w: 0.025, top: 0.02, bot: 0.025, n: 2.0 },
     { z: -1.04, cy: 0.765, w: 0.085, top: 0.055, bot: 0.085, n: 2.8 },
     { z: -0.92, cy: 0.785, w: 0.155, top: 0.11, bot: 0.15, n: 3.4 },
@@ -144,7 +145,7 @@ function sharedGeometries() {
     { z: 0.42, cy: 1.05, w: 0.09, top: 0.04, bot: 0.03 },
     { z: 0.54, cy: 1.06, w: 0.06, top: 0.03, bot: 0.02 },
   ], { segments: 20, steps: 3 });
-  const screen = loft([
+  const screen = naked ? null : loft([
     { z: -0.96, cy: 0.875, w: 0.1, top: 0.015, bot: 0.012, n: 3 },
     { z: -0.82, cy: 0.95, w: 0.15, top: 0.05, bot: 0.012, n: 3 },
     { z: -0.68, cy: 1.03, w: 0.165, top: 0.06, bot: 0.015, n: 3 },
@@ -157,7 +158,7 @@ function sharedGeometries() {
     ...[-1, 1].map((sx) => col(tube([sx * 0.085, 0.64, -0.635], [sx * 0.085, 0.99, -0.53], 0.027), gold)),        // fork tubes
     ...[-1, 1].map((sx) => col(tube([sx * 0.085, WHEEL_R, FRONT_Z], [sx * 0.085, 0.66, -0.628], 0.036, 0.034), black)), // sliders
     col(rbox(0.24, 0.04, 0.09, 0.015, 0, 0.99, -0.54), alu),                                                     // top clamp
-    ...[-1, 1].map((sx) => col(tube([sx * 0.09, 0.96, -0.5], [sx * 0.31, 0.93, -0.44], 0.014), alu)),          // clip-ons
+    ...(naked ? nakedBar(alu, black) : [-1, 1].map((sx) => col(tube([sx * 0.09, 0.96, -0.5], [sx * 0.31, 0.93, -0.44], 0.014), alu))),   // clip-ons / tubular bar
     col(tube([-0.04, 0.42, 0.25], [0.04, 0.42, 0.25], 0.05), dark),                                              // swingarm pivot
     ...[-1, 1].map((sx) => {                                                                                       // swingarm (pivot → axle)
       const g = new RoundedBoxGeometry(0.04, 0.1, 0.5, 2, 0.02);
@@ -207,23 +208,31 @@ function sharedGeometries() {
     // foot pegs + rear sets
     ...[-1, 1].map((sx) => col(tube([sx * 0.12, 0.47, 0.16], [sx * 0.2, 0.47, 0.17], 0.012), alu)),
     // mirror stems + plate holder
-    ...[-1, 1].map((sx) => col(tube([sx * 0.2, 0.93, -0.74], [sx * 0.27, 1.0, -0.72], 0.008), black)),
+    ...(naked ? [] : [-1, 1].map((sx) => col(tube([sx * 0.2, 0.93, -0.74], [sx * 0.27, 1.0, -0.72], 0.008), black))),
     col(rbox(0.1, 0.2, 0.012, 0.004, 0, 0.88, 0.93), black),
   ]);
   const plastic = mergeGeometries([
-    ...[-1, 1].map((sx) => col(ellipsoid(0.055, 0.03, 0.04, sx * 0.29, 1.01, -0.72), 0x15161a)),                  // mirrors
-    ...[-1, 1].map((sx) => col(tube([sx * 0.27, 0.93, -0.44], [sx * 0.33, 0.93, -0.43], 0.019), 0x111111)),       // grips
-    col(rbox(0.2, 0.04, 0.32, 0.02, 0, 0.64, -0.72), 0x15161a),                                                   // front mudguard
+    ...[-1, 1].map((sx) => (naked ? col(ellipsoid(0.05, 0.035, 0.02, sx * 0.36, 1.2, -0.5), 0x15161a) : col(ellipsoid(0.055, 0.03, 0.04, sx * 0.29, 1.01, -0.72), 0x15161a))),   // mirrors
+    ...[-1, 1].map((sx) => (naked ? col(tube([sx * 0.29, 1.03, -0.47], [sx * 0.36, 1.03, -0.46], 0.019), 0x111111) : col(tube([sx * 0.27, 0.93, -0.44], [sx * 0.33, 0.93, -0.43], 0.019), 0x111111))),   // grips
+    naked
+      ? col(new THREE.CylinderGeometry(WHEEL_R + 0.035, WHEEL_R + 0.035, 0.13, 18, 1, true, 1.1, 1.6).rotateZ(Math.PI / 2).translate(0, WHEEL_R, FRONT_Z), 0x15161a)   // curved front mudguard
+      : col(rbox(0.2, 0.04, 0.32, 0.02, 0, 0.64, -0.72), 0x15161a),                                                 // front mudguard
     col(rbox(0.13, 0.05, 0.28, 0.02, 0, 0.73, 0.82), 0x15161a),                                                   // hugger
     col(rbox(0.11, 0.07, 0.008, 0.003, 0, 0.84, 0.938), 0xf2f2f2),                                                // number plate
-    col(T(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 14).rotateX(Math.PI / 2), 0, 0.98, -0.62), 0x1b1b1b), // dash
+    naked ? col(rbox(0.13, 0.07, 0.05, 0.015, 0, 1.03, -0.62), 0x1b1b1b) : col(T(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 14).rotateX(Math.PI / 2), 0, 0.98, -0.62), 0x1b1b1b), // dash
   ]);
   // lights sit on the fairing surface: find how far forward the nose reaches at (x, y)
   const bp = body.attributes.position;
   const frontZ = (x, y) => { let z = 0; for (let i = 0; i < bp.count; i++) if (Math.abs(bp.getX(i) - x) < 0.025 && Math.abs(bp.getY(i) - y) < 0.025) z = Math.min(z, bp.getZ(i)); return z; };
   // dark headlight housings around the projectors
-  const housings = mergeGeometries([-1, 1].map((sx) => { const z = frontZ(sx * 0.08, 0.79); return col(ellipsoid(0.06, 0.03, 0.03, sx * 0.08, 0.79, z + 0.018, 16, 10), 0x0d0f14); }));
-  const lights = mergeGeometries([
+  const housings = naked ? mergeGeometries([
+    col(lathe([[0, 0], [0.09, 0.0], [0.095, 0.03], [0.085, 0.1], [0.05, 0.13], [0, 0.14]], 20).rotateX(Math.PI / 2).translate(0, 0.9, -0.835), 0x9aa0a8),   // chrome bowl
+    ...[-1, 1].map((sx) => col(tube([sx * 0.085, 0.86, -0.66], [sx * 0.1, 0.9, -0.72], 0.012), 0x2a2c30)),                                            // brackets
+  ]) : mergeGeometries([-1, 1].map((sx) => { const z = frontZ(sx * 0.08, 0.79); return col(ellipsoid(0.06, 0.03, 0.03, sx * 0.08, 0.79, z + 0.018, 16, 10), 0x0d0f14); }));
+  const lights = naked ? mergeGeometries([
+    col(ellipsoid(0.082, 0.082, 0.014, 0, 0.9, -0.835, 20, 8), 0xfff6e6),
+    col(ellipsoid(0.05, 0.018, 0.012, 0, 1.075, 0.985, 14, 8), 0xff1608),
+  ]) : mergeGeometries([
     ...[-1, 1].map((sx) => { const z = frontZ(sx * 0.08, 0.79); return col(ellipsoid(0.028, 0.016, 0.02, sx * 0.08, 0.79, z + 0.006, 12, 8), 0xfff6e6); }),
     ...[-1, 1].map((sx) => { const z0 = frontZ(sx * 0.035, 0.75), z1 = frontZ(sx * 0.13, 0.78); return col(beam([sx * 0.035, 0.752, z0 - 0.002], [sx * 0.13, 0.775, z1 - 0.002], 0.01, 0.008), 0xdff0ff); }),   // LED brows
     col(ellipsoid(0.055, 0.018, 0.012, 0, 1.075, 0.985, 14, 8), 0xff1608),
@@ -247,12 +256,36 @@ function sharedGeometries() {
   ]);
   // contact shadow
   const blob = new THREE.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2).scale(0.55, 1, 1.35);
-  shared = { body, seat, screen, metal, plastic: mergeGeometries([plastic, housings]), lights, tyreF: tyre(1.1), tyreR: tyre(1.45), rim, rims: new Map(), blob };
-  for (const v of Object.values(shared)) if (v && v.isBufferGeometry) v.userData.shared = true;
-  return shared;
+  const out = { body, seat, screen, metal, plastic: mergeGeometries([plastic, housings]), lights, tyreF: tyre(1.1), tyreR: tyre(1.45), rim, rims: new Map(), blob };
+  for (const v of Object.values(out)) if (v && v.isBufferGeometry) v.userData.shared = true;
+  sharedByKind[kind] = out;
+  return out;
+}
+// Naked bike: no fairing — a sculpted tank, short side covers under the seat, the tail; engine, radiator
+// and headers fully on show. A round headlight on brackets and a wide tubular bar instead of clip-ons.
+function nakedBody() {
+  return loft([
+    { z: -0.56, cy: 0.93, w: 0.05, top: 0.03, bot: 0.04, n: 2.4 },
+    { z: -0.5, cy: 0.94, w: 0.13, top: 0.08, bot: 0.09, n: 3.0 },
+    { z: -0.38, cy: 0.95, w: 0.2, top: 0.13, bot: 0.12, n: 3.4 },
+    { z: -0.22, cy: 0.95, w: 0.215, top: 0.15, bot: 0.12, n: 3.4 },
+    { z: -0.06, cy: 0.93, w: 0.19, top: 0.12, bot: 0.1, n: 3.2 },
+    { z: 0.08, cy: 0.92, w: 0.15, top: 0.06, bot: 0.1, n: 3.0 },
+    { z: 0.3, cy: 0.95, w: 0.13, top: 0.05, bot: 0.11, n: 3.0 },
+    { z: 0.6, cy: 1.0, w: 0.1, top: 0.06, bot: 0.07, n: 3.2 },
+    { z: 0.86, cy: 1.05, w: 0.06, top: 0.045, bot: 0.04, n: 3.0 },
+    { z: 0.99, cy: 1.08, w: 0.02, top: 0.02, bot: 0.02, n: 2.4 },
+  ], { segments: 36, steps: 5 });
+}
+function nakedBar(alu, black) {
+  return [
+    ...[-1, 1].map((sx) => col(tube([sx * 0.05, 0.99, -0.54], [sx * 0.05, 1.04, -0.52], 0.018), black)),          // risers
+    col(sweep([[-0.33, 1.03, -0.47], [-0.18, 1.05, -0.52], [0.18, 1.05, -0.52], [0.33, 1.03, -0.47]], 0.012), alu),   // bar
+    ...[-1, 1].map((sx) => col(tube([sx * 0.31, 1.035, -0.48], [sx * 0.36, 1.19, -0.5], 0.007), black)),        // mirror stems
+  ];
 }
 function rimGeometry(color) {
-  const s = sharedGeometries();
+  const s = sharedGeometries('sport');
   if (!s.rims.has(color)) { const g = s.rim(color); g.userData.shared = true; s.rims.set(color, g); }
   return s.rims.get(color);
 }
@@ -553,8 +586,11 @@ function sharedMaterials(quality) {
   return mats;
 }
 
-export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetColor, quality = 'high', isCop = false, number = 7 }) {
-  const g = sharedGeometries();
+export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetColor, quality = 'high', isCop = false, number = 7, kind = 'sport' }) {
+  const g = sharedGeometries(kind);
+  const naked = kind === 'naked';
+  // grips: clip-ons low and forward on the sports bike, a wide high bar on the naked bike (rider sits up)
+  const grip0 = naked ? [0.31, 1.035, -0.48] : GRIP;
   const M = sharedMaterials(quality);
   const root = new THREE.Group();
   const lean = new THREE.Group();
@@ -566,9 +602,10 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     : new THREE.MeshStandardMaterial({ map: livery, metalness: 0.3, roughness: 0.3 });
   const bike = new THREE.Group();
   const meshes = [
-    new THREE.Mesh(g.body, paint), new THREE.Mesh(g.seat, M.seat), new THREE.Mesh(g.screen, M.glass),
+    new THREE.Mesh(g.body, paint), new THREE.Mesh(g.seat, M.seat),
     new THREE.Mesh(g.metal, M.metal), new THREE.Mesh(g.plastic, M.plastic), new THREE.Mesh(g.lights, M.lights),
   ];
+  if (g.screen) meshes.push(new THREE.Mesh(g.screen, M.glass));
   bike.add(...meshes);
   const rimCol = isCop ? 0x2a2c30 : new THREE.Color(accent).getHex() === 0xffffff ? 0x1a1a1c : accent;
   const front = new THREE.Group(), rear = new THREE.Group();
@@ -847,7 +884,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     // at a standstill (grid, countdown) the left foot goes down on the tarmac and the rider sits up
     state.footDown = smooth(state.footDown, r.speed < 1.5 ? 1 : 0, r.speed < 1.5 ? 3 : 6, dt);
     const fd = state.footDown;
-    let chestX = -tuck * 0.2 + braking * 0.16 + fd * 0.12, chestY = 0, chestZ = -hang * 0.11 + fd * 0.04;
+    let chestX = (naked ? 0.3 - tuck * 0.08 : -tuck * 0.2) + braking * 0.16 + fd * 0.12, chestY = 0, chestZ = -hang * 0.11 + fd * 0.04;
     // body mass: the upper body lags behind quick changes of lean and speed and settles with a little overshoot
     if (dt > 0 && dt < 0.1) {
       state.sprV += (70 * (hang - state.sprZ) - 10 * state.sprV) * dt;
@@ -886,7 +923,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
         // arms
         const a = arms[side];
         shoulderR.copy(a.shoulder.position).applyQuaternion(chestQ).add(pelvis.position);
-        target.set(side * GRIP[0], GRIP[1], GRIP[2]).sub(rider.position);
+        target.set(side * grip0[0], grip0[1], grip0[2]).sub(rider.position);
         grip.copy(target);
         // elbows out and down, the inside one tucked in while hanging off
         pole.set(side * (0.75 - (side === inside ? ah * 0.35 : -ah * 0.2)), -0.55, 0.35);
@@ -978,5 +1015,5 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     flame.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
     if (copLights) copLights.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
   }
-  return { root, update, dispose, rider, bike };
+  return { root, update, dispose, rider, bike, kind, headPos: naked ? [0, 0.9, -0.86] : [0, 0.79, -1.07] };
 }

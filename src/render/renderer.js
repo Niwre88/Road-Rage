@@ -179,14 +179,14 @@ export function createRenderer(canvas, device) {
   function makeBike(r, night = false) {
     const b = makeBikeModel(r);
     if (night) {
-      addVehicleGlows(b.bike, { head: [[0, 0.79, -1.07]], tail: [[0, 1.075, 1.0]], headSize: 0.75, tailSize: 0.42 });
+      addVehicleGlows(b.bike, { head: [b.headPos], tail: [[0, 1.075, 1.0]], headSize: 0.75, tailSize: 0.42 });
       if (!r.isPlayer) addVehicleGlows(b.root, { beam: [-1.0, 16, 6, 0.32] });
     }
     return b;
   }
   function makeBikeModel(r) {
     const helmet = r.isPlayer ? 0xffd23f : new THREE.Color(r.color).offsetHSL(0.08, 0, 0.12).getHex();
-    return createBikeModel({ color: r.isPlayer && r.paint != null ? r.paint : r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1 });
+    return createBikeModel({ color: r.isPlayer && r.paint != null ? r.paint : r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1, kind: !r.isPlayer && !r.isCop && r.id % 3 === 1 ? 'naked' : 'sport' });
   }
 
   const w = {}, smp = {};
