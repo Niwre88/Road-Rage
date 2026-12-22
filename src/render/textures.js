@@ -285,13 +285,13 @@ export function foliageTexture(renderer, kind = 'broad') {
     } else if (kind === 'palm') {
       ctx.strokeStyle = '#6a6a3a'; ctx.lineWidth = 6;
       ctx.beginPath(); ctx.moveTo(S * 0.02, S / 2); ctx.quadraticCurveTo(S / 2, S * 0.42, S * 0.98, S * 0.55); ctx.stroke();
-      for (let k = 0; k < 70; k++) {
-        const t = k / 70;
+      for (let k = 0; k < 50; k++) {
+        const t = k / 50;
         const x = S * 0.04 + t * S * 0.92, y = S / 2 - Math.sin(t * Math.PI) * S * 0.06 + t * S * 0.05;
         const L = S * 0.36 * Math.sin(Math.min(1, t * 1.4 + 0.15) * Math.PI) + 10;
         for (const sd of [-1, 1]) {
           ctx.strokeStyle = `hsl(${80 + rng() * 25}, ${42 + rng() * 15}%, ${26 + rng() * 18}%)`;
-          ctx.lineWidth = 5 + rng() * 3;
+          ctx.lineWidth = 4 + rng() * 1.5;   // narrow leaflets with sky between them
           ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + L * 0.35, y + sd * L * 0.4, x + L * 0.55, y + sd * L * 0.85); ctx.stroke();
         }
       }
