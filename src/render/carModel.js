@@ -93,6 +93,17 @@ function trims(L, W, lightY, { truckFront = false } = {}) {
   return { misc: mergeGeometries(misc), lights: mergeGeometries(lights), tails: mergeGeometries(tails) };
 }
 
+// A soft disc over the rim face: traffic is always moving, so the spokes are permanently smeared.
+const blurCache = new Map();
+function wheelBlurGeo(r, w, sx) {
+  const key = r + ':' + w + ':' + sx;
+  if (!blurCache.has(key)) {
+    const g = new THREE.CircleGeometry(r * 0.62, 24).rotateY(sx * Math.PI / 2).translate(sx * (w * 0.3 + 0.015), 0, 0);
+    g.userData.shared = true;
+    blurCache.set(key, g);
+  }
+  return blurCache.get(key);
+}
 const wheelCache = new Map();
 function wheelGeo(r, w, sx) {
   const key = r + ':' + w + ':' + sx;
@@ -245,6 +256,7 @@ function materials() {
       wheel: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.4, roughness: 0.55 }),
       glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2, 2, 2) }),
       tail: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(0.9, 0.9, 0.9) }),
+      blur: new THREE.MeshStandardMaterial({ color: 0x8e939a, metalness: 0.5, roughness: 0.4, transparent: true, opacity: 0.72, depthWrite: false }),
       brake: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(4.5, 4.5, 4.5) }),
       barA: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(4, 4, 4) }),
       barB: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(0.25, 0.25, 0.25) }),
@@ -289,6 +301,7 @@ export function createCarModel(kind, color) {
     const m = new THREE.Mesh(w.geo, M.wheel);
     m.position.set(w.x, w.y, w.z);
     m.castShadow = true;
+    m.add(new THREE.Mesh(wheelBlurGeo(w.r, w.w, w.sx), M.blur));
     root.add(m);
     return { m, r: w.r };
   });
