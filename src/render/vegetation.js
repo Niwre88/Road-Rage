@@ -229,6 +229,9 @@ function withWind(mat, strength, key) {
         #endif
         float sway = sin(uWind * 1.7 + iw.x * 0.11 + iw.z * 0.07) * 0.6 + sin(uWind * 3.1 + iw.z * 0.23 + position.y) * 0.4;
         transformed.xz += vec2(sway, sway * 0.6) * ${strength.toFixed(3)} * max(0.0, position.y - 0.5);`);
+    // foliage cards carry normals pointing out of the crown; light both faces with them instead of flipping
+    // the back face (which turned every card seen from behind into a black patch)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
   };
   mat.customProgramCacheKey = () => key;
   return mat;
@@ -280,8 +283,8 @@ export function treePrototype(kind, renderer, quality, snow = false) {
       parts.push({ geometry: mergeGeometries(trunk), material: bark('oak') });
       // crown out of a few overlapping clusters: a lumpy, irregular silhouette instead of one ball
       const clusters = [[0, 5.6, 0, 2.6, 2.2], [1.7, 5.0, 0.6, 1.8, 1.5], [-1.5, 5.2, -0.9, 1.9, 1.6], [0.4, 4.8, -1.8, 1.7, 1.4], [-0.6, 4.7, 1.7, 1.7, 1.4], [0.2, 6.9, 0.3, 1.7, 1.2]];
-      const total = Math.round(170 * cardsScale);
-      parts.push({ geometry: mergeGeometries(clusters.map(([x, y, z, rh, rv], k) => crownCards(rng, [x, y, z], [rh, rv, rh], Math.round(total * (k === 0 ? 0.3 : 0.14)), 1.6))), material: leafMat('broad', 'oak'), tint: true });
+      const total = Math.round(270 * cardsScale);
+      parts.push({ geometry: mergeGeometries(clusters.map(([x, y, z, rh, rv], k) => crownCards(rng, [x, y, z], [rh, rv, rh], Math.round(total * (k === 0 ? 0.3 : 0.14)), 1.25))), material: leafMat('broad', 'oak'), tint: true });
       break;
     }
     case 'poplar': {
