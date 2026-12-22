@@ -507,6 +507,30 @@ export function wornPaintTexture(renderer) {
   });
 }
 
+// Blue square crossing sign: white triangle with a walking figure on stripes. 128 px.
+export function crossingSignTexture(renderer) {
+  return cached('crossingSign', () => {
+    const S = 128;
+    const [c, ctx] = canvas(S, S);
+    ctx.fillStyle = '#f4f4f0'; ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = '#1d55b0'; ctx.fillRect(5, 5, S - 10, S - 10);
+    ctx.fillStyle = '#f4f4f0';
+    ctx.beginPath(); ctx.moveTo(S / 2, 14); ctx.lineTo(S - 14, S - 18); ctx.lineTo(14, S - 18); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1a1a1a';
+    for (let k = 0; k < 4; k++) ctx.fillRect(30 + k * 18, S - 30, 10, 6);   // stripes
+    // walking figure
+    ctx.beginPath(); ctx.arc(S / 2 + 2, 44, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.strokeStyle = '#1a1a1a';
+    ctx.beginPath(); ctx.moveTo(S / 2, 54); ctx.lineTo(S / 2 - 3, 76);                     // body
+    ctx.moveTo(S / 2 - 3, 76); ctx.lineTo(S / 2 - 13, 92);                                   // back leg
+    ctx.moveTo(S / 2 - 3, 76); ctx.lineTo(S / 2 + 8, 84); ctx.lineTo(S / 2 + 10, 94);        // front leg
+    ctx.moveTo(S / 2, 58); ctx.lineTo(S / 2 - 12, 68);                                       // arms
+    ctx.moveTo(S / 2, 58); ctx.lineTo(S / 2 + 10, 66);
+    ctx.stroke();
+    return finish(c, renderer, { repeat: false });
+  });
+}
+
 export function checkerTexture(renderer) {
   const [c, ctx] = canvas(256, 64);
   for (let y = 0; y < 4; y++) for (let x = 0; x < 16; x++) {

@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange, pick } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { VERGE } from './road.js';
-import { signTexture, bannerTexture, houseWallTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture, pavingTexture, wornPaintTexture } from './textures.js';
+import { signTexture, bannerTexture, houseWallTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture, pavingTexture, wornPaintTexture, crossingSignTexture } from './textures.js';
 import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
@@ -686,8 +686,9 @@ function buildSidewalks(group, track, terrain, renderer, finishS) {
     return m;
   };
   // zebra crossings every few hundred metres: white bars along the driving direction, worn by tyres
-  const zp = [], zuv = [], zi = [], smp = {};
+  const zp = [], zuv = [], zi = [], smp = {}, signs = [];
   for (let s0 = 180; s0 < end - 60; s0 += 260 + ((s0 * 7919) % 140)) {
+    signs.push({ s: s0 - 0.6, side: 1 }, { s: s0 + 4.6, side: -1 });
     for (let x = -hw + 0.35; x + 0.5 <= hw - 0.3; x += 1.0) {
       const b0 = zp.length / 3;
       for (let k = 0; k <= 4; k++) {
@@ -712,6 +713,27 @@ function buildSidewalks(group, track, terrain, renderer, finishS) {
     zm.receiveShadow = true;
     zm.frustumCulled = false;
     group.add(zm);
+  }
+  // crossing signs on both pavements (facing the traffic of that side)
+  if (signs.length) {
+    const pole = new THREE.CylinderGeometry(0.04, 0.04, 2.6, 8).translate(0, 1.3, 0);
+    const plate = new THREE.PlaneGeometry(0.62, 0.62).translate(0, 2.35, 0.05);
+    const back = new THREE.PlaneGeometry(0.62, 0.62).rotateY(Math.PI).translate(0, 2.35, 0.045);
+    const poles = new THREE.InstancedMesh(pole, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.6, roughness: 0.45 }), signs.length);
+    const plates = new THREE.InstancedMesh(plate, new THREE.MeshStandardMaterial({ map: crossingSignTexture(renderer), roughness: 0.5 }), signs.length);
+    const backs = new THREE.InstancedMesh(back, new THREE.MeshStandardMaterial({ color: 0x8a8e92, metalness: 0.5, roughness: 0.5 }), signs.length);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+    signs.forEach((sg, j) => {
+      const lat = sg.side * (hw + 0.75);
+      track.toWorld(sg.s, lat, w);
+      track.sample(sg.s, smp);
+      p.set(w.x, smp.y + KERB, w.z);
+      // plate normal must face the oncoming traffic of that side: -forward for side +1, forward for side -1
+      e.set(0, -smp.heading + (sg.side > 0 ? 0 : Math.PI), 0); q.setFromEuler(e);
+      m4.compose(p, q, sc);
+      poles.setMatrixAt(j, m4); plates.setMatrixAt(j, m4); backs.setMatrixAt(j, m4);
+    });
+    for (const im of [poles, plates, backs]) { im.castShadow = true; im.frustumCulled = false; group.add(im); }
   }
   mk(walk, new THREE.MeshStandardMaterial({ map: pavingTexture(renderer), roughness: 0.85, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   mk(kerb, new THREE.MeshStandardMaterial({ color: 0xb4b2ac, roughness: 0.7, metalness: 0, side: THREE.DoubleSide }));
