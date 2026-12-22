@@ -202,7 +202,7 @@ export function createSplashes(track, quality) {
 // ---------- street lamps (night) ----------
 // Tall lamp posts along the road with a warm head, a glow sprite and a light pool on the asphalt.
 // A handful of real point lights follow the lamps closest to the camera so riders get lit as they pass.
-export function createStreetLamps(track, finishS, quality, seed = 1) {
+export function createStreetLamps(track, finishS, quality, seed = 1, terrain = null) {
   const group = new THREE.Group();
   const rng = mulberry32(seed ^ 0x1a3b);
   const hw = track.halfWidth;
@@ -228,9 +228,11 @@ export function createStreetLamps(track, finishS, quality, seed = 1) {
   const arms = new THREE.InstancedMesh(armGeo, metal, count);
   const heads = new THREE.InstancedMesh(headGeo, metal, count);
   const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, count);
-  const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const poolMat = new THREE.MeshBasicMaterial({ map: glowTexture('pool'), color: new THREE.Color(0xffc887).multiplyScalar(0.8), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const pools = new THREE.InstancedMesh(poolGeo, poolMat, count);
+  const poolMat = new THREE.MeshBasicMaterial({ map: glowTexture('pool'), color: new THREE.Color(0xffc887).multiplyScalar(0.8), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  // light pools: small grids that follow the road and the ground (a flat plate would cut into slopes)
+  const PN = 8, PW = 13, PL = 15;
+  const poolPos = [], poolUv = [], poolIdx = [];
+  const surfaceY = (ss, lat) => (Math.abs(lat) <= hw + 0.3 || !terrain ? track.heightAt(ss) : terrain.height(ss, lat)) + 0.06;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
   const glowPos = [];
   lamps.forEach((L, i) => {
@@ -245,14 +247,26 @@ export function createStreetLamps(track, finishS, quality, seed = 1) {
     poles.setMatrixAt(i, m4); arms.setMatrixAt(i, m4); heads.setMatrixAt(i, m4); bulbs.setMatrixAt(i, m4);
     // pool on the road under the lamp head
     const px = L.x - L.side * 1.45;
+    const base = poolPos.length / 3;
+    for (let b = 0; b <= PN; b++) for (let a = 0; a <= PN; a++) {
+      const u = (a / PN - 0.5) * PW, v = (b / PN - 0.5) * PL;
+      track.toWorld(L.s + v, px + u, w);
+      poolPos.push(w.x, surfaceY(L.s + v, px + u), w.z);
+      poolUv.push(a / PN, b / PN);
+    }
+    for (let b = 0; b < PN; b++) for (let a = 0; a < PN; a++) {
+      const k = base + b * (PN + 1) + a;
+      poolIdx.push(k, k + PN + 1, k + 1, k + 1, k + PN + 1, k + PN + 2);
+    }
     track.toWorld(L.s, px, w);
-    e.set(0, -smp.heading, 0); q.setFromEuler(e);
-    p.set(w.x, y + 0.03, w.z);
-    m4.compose(p, q, new THREE.Vector3(13, 1, 15));
-    pools.setMatrixAt(i, m4);
     L.wx = w.x; L.wy = y + 6.85; L.wz = w.z;
     glowPos.push(w.x, y + 6.88, w.z);
   });
+  const poolGeo = new THREE.BufferGeometry();
+  poolGeo.setAttribute('position', new THREE.Float32BufferAttribute(poolPos, 3));
+  poolGeo.setAttribute('uv', new THREE.Float32BufferAttribute(poolUv, 2));
+  poolGeo.setIndex(poolIdx);
+  const pools = new THREE.Mesh(poolGeo, poolMat);
   for (const im of [poles, arms, heads]) { im.castShadow = false; im.receiveShadow = false; }
   group.add(poles, arms, heads, bulbs, pools);
   // glow sprites as one Points cloud (cheap) — big soft halos that bloom
