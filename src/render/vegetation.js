@@ -303,7 +303,7 @@ export function treePrototype(kind, renderer, quality, snow = false) {
     }
     case 'pine': case 'fir': {
       const h = kind === 'fir' ? 11 : 13;
-      parts.push({ geometry: branch([0, -0.3, 0], [0, h, 0], 0.24, 0.05, 7), material: bark("pine") });
+      parts.push({ geometry: branch([0, -0.3, 0], [0, h * 0.9, 0], 0.24, 0.035, 7), material: bark("pine") });   // ends inside the leader, no bare stick above the crown
       parts.push({ geometry: coniferCards(rng, h, kind === 'fir' ? 3.4 : 2.9, Math.round((kind === 'fir' ? 15 : 12) * (quality === 'low' ? 0.6 : quality === 'medium' ? 0.8 : 1)), quality === 'high'), material: leafMat('needle', kind), tint: true });
       break;
     }
