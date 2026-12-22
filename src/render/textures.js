@@ -474,43 +474,127 @@ export function windowTexture(renderer) {
   return finish(c, renderer);
 }
 
-// City block facade: 8 x 8 windows (one tile = 24 m x 24 m), concrete bands. `lit` = emissive map with
-// randomly lit windows for the night.
-export function facadeTexture(renderer, lit = false) {
-  return cached(lit ? 'facade-lit' : 'facade', () => {
+// City facades, one tile = 24 m x 24 m (8 floors of 3 m). Four styles share one layout function, so the
+// night emissive map (`lit`) lines up with the day map:
+//   0 concrete with punched windows, 1 red brick with tall sash windows, 2 glass curtain wall, 3 ribbon windows.
+export const FACADE_STYLES = 4;
+function facadeWindows(style, cell) {
+  // window rectangles inside one floor cell (x, y, w, h), relative to the cell
+  if (style === 0) return [[10, 12, cell - 20, cell - 26]];
+  if (style === 1) return [[cell * 0.22, cell * 0.14, cell * 0.56, cell * 0.66]];
+  if (style === 2) return [[2, 2, cell - 4, cell - 4]];
+  return [[0, cell * 0.3, cell, cell * 0.42]];
+}
+export function facadeTexture(renderer, lit = false, style = 0) {
+  return cached('facade' + style + (lit ? '-lit' : ''), () => {
     const S = 512, N = 8, cell = S / N;
     const [c, ctx] = canvas(S, S);
-    const rng = mulberry32(lit ? 909 : 707);
-    ctx.fillStyle = lit ? '#000' : '#b9b6ae'; ctx.fillRect(0, 0, S, S);
+    const rng = mulberry32((lit ? 909 : 707) + style * 31);
+    const base = ['#b9b6ae', '#8c4a37', '#2c3a44', '#d8ccb4'][style];
+    ctx.fillStyle = lit ? '#000' : base; ctx.fillRect(0, 0, S, S);
     if (!lit) {
-      const n = fbmField(S, 8, 4, 77);
+      const n = fbmField(S, 8, 4, 77 + style);
       const img = ctx.getImageData(0, 0, S, S);
-      for (let i = 0; i < S * S; i++) { const v = (n[i] - 0.5) * 34; img.data[i * 4] += v; img.data[i * 4 + 1] += v; img.data[i * 4 + 2] += v; }
+      for (let i = 0; i < S * S; i++) {
+        let v = (n[i] - 0.5) * (style === 2 ? 14 : 34);
+        if (style === 1) {   // brick courses: 8 px rows, staggered 16 px bricks, light mortar lines
+          const x = i % S, y = (i / S) | 0;
+          const row = (y / 8) | 0, bx = (x + (row % 2) * 8) % 16;
+          if (y % 8 === 0 || bx === 0) v += 38; else v += ((row * 7 + ((x + (row % 2) * 8) / 16 | 0) * 13) % 9 - 4) * 4;
+        }
+        img.data[i * 4] += v; img.data[i * 4 + 1] += v; img.data[i * 4 + 2] += v;
+      }
       ctx.putImageData(img, 0, 0);
     }
     for (let y = 0; y < N; y++) {
-      if (!lit) { ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0, y * cell + cell - 6, S, 6); }   // floor band
+      if (!lit) {
+        if (style === 0) { ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0, y * cell + cell - 6, S, 6); }   // floor band
+        if (style === 1) { ctx.fillStyle = 'rgba(235,225,205,0.85)'; ctx.fillRect(0, y * cell + cell - 4, S, 4); }   // stone string course
+        if (style === 3) { ctx.fillStyle = 'rgba(120,110,95,0.35)'; ctx.fillRect(0, y * cell + cell * 0.28, S, 2); ctx.fillRect(0, y * cell + cell * 0.73, S, 2); }
+      }
       for (let x = 0; x < N; x++) {
-        const wx = x * cell + 10, wy = y * cell + 12, ww = cell - 20, wh = cell - 26;
-        if (lit) {
-          if (rng() < 0.38) {
-            const warm = rng();
-            ctx.fillStyle = warm < 0.7 ? `rgb(255,${200 + Math.floor(rng() * 40)},${120 + Math.floor(rng() * 50)})` : warm < 0.9 ? '#dfe8ff' : '#9fd0ff';
-            ctx.globalAlpha = 0.55 + rng() * 0.45;
-            ctx.fillRect(wx, wy, ww, wh);
-            ctx.globalAlpha = 1;
-            if (rng() < 0.5) { ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(wx + ww * (0.2 + rng() * 0.5), wy, 3, wh); }
+        for (const [ox, oy, ww, wh] of facadeWindows(style, cell)) {
+          const wx = x * cell + ox, wy = y * cell + oy;
+          if (lit) {
+            if (rng() < (style === 2 ? 0.26 : 0.38)) {
+              const warm = rng();
+              ctx.fillStyle = style === 2 ? (warm < 0.6 ? '#b8c8e0' : '#e0c090') : warm < 0.7 ? `rgb(255,${200 + Math.floor(rng() * 40)},${120 + Math.floor(rng() * 50)})` : warm < 0.9 ? '#dfe8ff' : '#9fd0ff';
+              ctx.globalAlpha = 0.55 + rng() * 0.45;
+              ctx.fillRect(wx, wy, ww, wh);
+              ctx.globalAlpha = 1;
+              if (rng() < 0.5) { ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(wx + ww * (0.2 + rng() * 0.5), wy, 3, wh); }
+            }
+            continue;
           }
-        } else {
-          const g = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
           const b = 40 + Math.floor(rng() * 40);
+          if (style === 2) {
+            // curtain wall: sky reflection gradient across the whole facade, thin aluminium mullions
+            const g = ctx.createLinearGradient(0, y * cell, 0, y * cell + cell);
+            g.addColorStop(0, `rgb(${70 + b * 0.4},${110 + b * 0.5},${130 + b * 0.5})`); g.addColorStop(1, `rgb(${30 + b * 0.3},${50 + b * 0.3},${62 + b * 0.3})`);
+            ctx.fillStyle = g; ctx.fillRect(wx, wy, ww, wh);
+            ctx.fillStyle = 'rgba(200,210,215,0.9)'; ctx.fillRect(x * cell, y * cell, 2, cell); ctx.fillRect(x * cell, y * cell, cell, 2);
+            continue;
+          }
+          const g = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
           g.addColorStop(0, `rgb(${b + 50},${b + 70},${b + 90})`); g.addColorStop(0.55, `rgb(${b},${b + 10},${b + 22})`); g.addColorStop(1, `rgb(${b + 25},${b + 35},${b + 50})`);
-          ctx.fillStyle = '#d8d4cc'; ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+          const frame = style === 1 ? '#efe8dc' : style === 3 ? '#4a4c50' : '#d8d4cc';
+          ctx.fillStyle = frame; ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
           ctx.fillStyle = g; ctx.fillRect(wx, wy, ww, wh);
-          ctx.fillStyle = 'rgba(230,230,225,0.9)'; ctx.fillRect(wx + ww / 2 - 1.5, wy, 3, wh);
+          ctx.fillStyle = frame;
+          if (style === 1) { ctx.fillRect(wx, wy + wh * 0.5 - 1.5, ww, 3); ctx.fillRect(wx + ww / 2 - 1, wy, 2, wh); ctx.fillStyle = 'rgba(230,220,200,0.95)'; ctx.fillRect(wx - 5, wy + wh + 2, ww + 10, 4); }   // sash bars + sill
+          else if (style === 3) { for (let k = 1; k < 3; k++) ctx.fillRect(wx + (ww * k) / 3 - 1, wy, 2, wh); }
+          else ctx.fillRect(wx + ww / 2 - 1.5, wy, 3, wh);
           if (rng() < 0.3) { ctx.fillStyle = `rgba(${200 + rng() * 50},${150 + rng() * 60},${100 + rng() * 80},0.7)`; ctx.fillRect(wx + 2, wy + 2, ww / 2 - 4, wh - 4); }   // curtains
         }
       }
+    }
+    return finish(c, renderer, { srgb: true });
+  });
+}
+
+// Ground-floor shops: 24 m wide x 6 m tall per tile, four shopfronts with signs above the glass.
+// `lit` = emissive map (shop windows and signs glowing at night).
+const SHOP_SIGNS = [['CAFÉ', '#2d6a4f'], ['PIZZA', '#c0392b'], ['MARKT', '#1f5fa8'], ['BÄCKEREI', '#a0522d'], ['KIOSK', '#7d3c98'], ['MODE', '#222222'], ['BAR', '#b8860b'], ['APOTHEKE', '#1e8449'], ['BUCHLADEN', '#5d4037'], ['DÖNER', '#d35400']];
+export const SHOP_VARIANTS = 3;
+export function shopTexture(renderer, lit = false, variant = 0) {
+  return cached('shops' + variant + (lit ? '-lit' : ''), () => {
+    const W = 512, H = 128, shop = W / 4;
+    const [c, ctx] = canvas(W, H);
+    const rng = mulberry32(4242 + variant * 1013);
+    ctx.fillStyle = lit ? '#000' : '#5a5650'; ctx.fillRect(0, 0, W, H);
+    for (let k = 0; k < 4; k++) {
+      const x0 = k * shop, [name, colr] = SHOP_SIGNS[Math.floor(rng() * SHOP_SIGNS.length)];
+      // sign band (top quarter), shop window, door
+      const signY = 8, signH = 24, winY = 40, winH = 80;
+      if (!lit) {
+        ctx.fillStyle = '#7a756d'; ctx.fillRect(x0, 0, 3, H);
+        ctx.fillStyle = colr; ctx.fillRect(x0 + 6, signY, shop - 12, signH);
+        const g = ctx.createLinearGradient(0, winY, 0, winY + winH);
+        g.addColorStop(0, '#5a6a78'); g.addColorStop(0.5, '#2a3138'); g.addColorStop(1, '#41505c');
+        ctx.fillStyle = g; ctx.fillRect(x0 + 8, winY, shop - 44, winH);
+        // goods behind the glass
+        // shelves with small goods behind the glass
+        for (let sh = 0; sh < 3; sh++) {
+          const sy = winY + 28 + sh * 18;
+          ctx.fillStyle = 'rgba(20,22,24,0.6)'; ctx.fillRect(x0 + 10, sy + 8, shop - 48, 2);
+          for (let q = 0; q < 6; q++) { ctx.fillStyle = `hsla(${Math.floor(rng() * 360)},28%,${30 + rng() * 25}%,0.85)`; ctx.fillRect(x0 + 12 + rng() * (shop - 58), sy + 8 - (3 + rng() * 5), 3 + rng() * 5, 3 + rng() * 5); }
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.moveTo(x0 + 14, winY); ctx.lineTo(x0 + 34, winY); ctx.lineTo(x0 + 14, winY + 40); ctx.fill();
+        ctx.fillStyle = '#26221e'; ctx.fillRect(x0 + shop - 32, winY + 6, 22, winH - 6);   // door
+        ctx.fillStyle = '#c9c2b4'; ctx.fillRect(x0 + shop - 14, winY + 44, 2, 6);
+      } else {
+        ctx.fillStyle = colr; ctx.globalAlpha = 0.9; ctx.fillRect(x0 + 6, signY, shop - 12, signH); ctx.globalAlpha = 1;
+        if (rng() < 0.8) {
+          const g = ctx.createLinearGradient(0, winY, 0, winY + winH);
+          g.addColorStop(0, 'rgba(255,225,170,0.55)'); g.addColorStop(1, 'rgba(255,210,150,0.25)');
+          ctx.fillStyle = g; ctx.fillRect(x0 + 8, winY, shop - 44, winH);
+          ctx.fillStyle = '#000';   // shelves and goods as silhouettes against the light
+          for (let sh = 0; sh < 3; sh++) { const sy = winY + 28 + sh * 18; ctx.fillRect(x0 + 10, sy + 8, shop - 48, 2); for (let q = 0; q < 5; q++) ctx.fillRect(x0 + 12 + rng() * (shop - 58), sy + 3, 3 + rng() * 5, 5); }
+        }
+      }
+      ctx.fillStyle = lit ? '#fff6e0' : '#f4f1ea';
+      ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(name, x0 + shop / 2, signY + signH / 2 + 1, shop - 20);
     }
     return finish(c, renderer, { srgb: true });
   });
