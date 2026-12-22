@@ -133,7 +133,7 @@ export function createRenderer(canvas, device) {
         o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
       });
     }
-    const details = { skid: createSkidMarks(race.track, quality, !!theme.wet), crowd: createSpectators(race.track, terrain, race.finishS, quality, seed, theme.night) };
+    const details = { skid: createSkidMarks(race.track, quality, !!theme.wet), crowd: createSpectators(race.track, terrain, race.finishS, quality, seed, theme.night, !!theme.snow) };
     ns.add(details.skid.mesh, details.crowd.group);
     // weather / night
     const fx = { rain: null, splashes: null, lamps: null, spot: null, lightning: null, flash: 0, theme };

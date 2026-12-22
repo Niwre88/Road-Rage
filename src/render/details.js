@@ -92,10 +92,10 @@ const paintV = (g, c) => {
 };
 // A person ~1.75 m: shirt part (instance colour) and the rest (skin, hair, trousers, shoes; vertex colours).
 // cheer = arms up (waving), otherwise arms down and clapping. arm attribute: ±1 waving arm, ±2 clapping arm.
-function personGeometry(cheer) {
+function personGeometry(cheer, winter = false) {
   // torso: a lathe (hips → waist → chest → shoulders), flattened front to back
   const prof = [[0.0, 0.9], [0.155, 0.9], [0.165, 0.98], [0.145, 1.08], [0.17, 1.24], [0.195, 1.38], [0.17, 1.45], [0.07, 1.5], [0.0, 1.5]].map(([r, y]) => new THREE.Vector2(r, y));
-  const torso = new THREE.LatheGeometry(prof, 12).scale(1, 1, 0.62).toNonIndexed();
+  const torso = new THREE.LatheGeometry(prof, 12).scale(winter ? 1.12 : 1, 1, winter ? 0.72 : 0.62).toNonIndexed();   // a padded jacket in the cold
   const shirtParts = [mark(torso, 0)];
   const skinParts = [];
   for (const sd of [-1, 1]) {
@@ -113,7 +113,13 @@ function personGeometry(cheer) {
   // head on a neck: skin, hair cap, a nose for some shape
   rest.push(mark(paintV(seg([0, 1.47, 0], [0, 1.56, 0.01], 0.055, 0.05), 0xd9a47e), 0));
   rest.push(mark(paintV(new THREE.SphereGeometry(0.105, 12, 10).scale(0.9, 1.12, 1.0).translate(0, 1.66, 0.01), 0xd9a47e), 0));
-  rest.push(mark(paintV(new THREE.SphereGeometry(0.11, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(0.92, 1.1, 1.05).translate(0, 1.68, -0.005), 0x3a2a1e), 0));
+  if (winter) {
+    // knitted hat with a bobble, a scarf around the neck
+    rest.push(mark(paintV(new THREE.SphereGeometry(0.118, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.95, 1.15, 1.05).translate(0, 1.685, -0.005), cheer ? 0xb8262e : 0x2e3c52), 0));
+    rest.push(mark(paintV(new THREE.SphereGeometry(0.035, 8, 6).translate(0, 1.825, 0), 0xf2f2f2), 0));
+    rest.push(mark(paintV(new THREE.TorusGeometry(0.07, 0.035, 6, 12).rotateX(Math.PI / 2).translate(0, 1.49, 0.005), cheer ? 0x2a5fa8 : 0xd8a020), 0));
+    rest.push(mark(paintV(new THREE.BoxGeometry(0.07, 0.22, 0.03).translate(0.04, 1.36, 0.1), cheer ? 0x2a5fa8 : 0xd8a020), 0));
+  } else rest.push(mark(paintV(new THREE.SphereGeometry(0.11, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(0.92, 1.1, 1.05).translate(0, 1.68, -0.005), 0x3a2a1e), 0));
   rest.push(mark(paintV(new THREE.ConeGeometry(0.018, 0.04, 5).rotateX(Math.PI / 2).translate(0, 1.65, 0.11), 0xc8906c), 0));
   // legs: trousers (hip → knee → ankle) and shoes
   for (const sd of [-1, 1]) {
@@ -155,9 +161,9 @@ function crowdMaterial(kind) {
   return m;
 }
 
-export function createSpectators(track, terrain, finishS, quality, seed = 1, night = false) {
+export function createSpectators(track, terrain, finishS, quality, seed = 1, night = false, winter = false) {
   const group = new THREE.Group();
-  const kinds = [personGeometry(true), personGeometry(false)];
+  const kinds = [personGeometry(true, winter), personGeometry(false, winter)];
   const shirtMat = crowdMaterial('shirt'), restMat = crowdMaterial('rest');
   const rng = mulberry32(seed ^ 0x5bec);
   const hw = track.halfWidth;
