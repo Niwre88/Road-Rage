@@ -202,7 +202,7 @@ export function createSplashes(track, quality) {
 // ---------- street lamps (night) ----------
 // Tall lamp posts along the road with a warm head, a glow sprite and a light pool on the asphalt.
 // A handful of real point lights follow the lamps closest to the camera so riders get lit as they pass.
-export function createStreetLamps(track, finishS, quality, seed = 1, terrain = null, city = false) {
+export function createStreetLamps(track, finishS, quality, seed = 1, terrain = null, city = false, lit = true) {
   const group = new THREE.Group();
   const rng = mulberry32(seed ^ 0x1a3b);
   const hw = track.halfWidth;
@@ -222,7 +222,8 @@ export function createStreetLamps(track, finishS, quality, seed = 1, terrain = n
   const headGeo = new THREE.BoxGeometry(0.62, 0.12, 0.28).translate(-1.45, 7.0, 0);
   const bulbGeo = new THREE.PlaneGeometry(0.5, 0.2).rotateX(Math.PI / 2).translate(-1.45, 6.93, 0);
   const metal = new THREE.MeshStandardMaterial({ color: 0x5a5f66, metalness: 0.6, roughness: 0.5 });
-  const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd9a0).multiplyScalar(5), toneMapped: false, side: THREE.DoubleSide });
+  const bulbMat = lit ? new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd9a0).multiplyScalar(5), toneMapped: false, side: THREE.DoubleSide })
+    : new THREE.MeshStandardMaterial({ color: 0xd8d4c8, roughness: 0.3, metalness: 0.1, side: THREE.DoubleSide });
   const count = lamps.length;
   const poles = new THREE.InstancedMesh(poleGeo, metal, count);
   const arms = new THREE.InstancedMesh(armGeo, metal, count);
@@ -267,8 +268,11 @@ export function createStreetLamps(track, finishS, quality, seed = 1, terrain = n
   poolGeo.setAttribute('uv', new THREE.Float32BufferAttribute(poolUv, 2));
   poolGeo.setIndex(poolIdx);
   const pools = new THREE.Mesh(poolGeo, poolMat);
-  for (const im of [poles, arms, heads]) { im.castShadow = false; im.receiveShadow = false; }
-  group.add(poles, arms, heads, bulbs, pools);
+  for (const im of [poles, arms, heads]) { im.castShadow = !lit && quality === 'high'; im.receiveShadow = false; }
+  group.add(poles, arms, heads, bulbs);
+  for (const im of [poles, arms, heads, bulbs]) im.frustumCulled = false;
+  if (!lit) return { group, lamps, update() {} };   // daytime: just the masts
+  group.add(pools);
   // glow sprites as one Points cloud (cheap) — big soft halos that bloom
   const gGeo = new THREE.BufferGeometry();
   gGeo.setAttribute('position', new THREE.Float32BufferAttribute(glowPos, 3));

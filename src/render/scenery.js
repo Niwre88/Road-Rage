@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange, pick } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { VERGE } from './road.js';
-import { signTexture, bannerTexture, houseWallTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture } from './textures.js';
+import { signTexture, bannerTexture, houseWallTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture, pavingTexture } from './textures.js';
 import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
@@ -632,4 +632,59 @@ function buildCity(group, track, terrain, theme, renderer, quality, rng, finishS
     if (awningProtos[k]) inst(awningProtos[k], detailMat, list, (it) => it.awning).castShadow = false;
     if (quality !== 'low') inst(roofProtos[k], detailMat, list, () => 0xffffff).castShadow = false;
   });
+  buildSidewalks(group, track, terrain, renderer, finishS);
+}
+
+// City sidewalks: a granite kerb 12 cm above the asphalt, then concrete slabs out to the shop fronts.
+// Ribbons follow the terrain (sampled every 3 m) so they never float or sink on slopes.
+function buildSidewalks(group, track, terrain, renderer, finishS) {
+  const hw = track.halfWidth;
+  const KERB = 0.13, IN = hw + 0.2, KW = 0.3, OUT = hw + VERGE + 6.5;
+  const cols = [IN + KW, IN + KW + 1.6, hw + VERGE + 1.5, hw + VERGE + 4, OUT];
+  const walk = { p: [], uv: [], i: [] }, kerb = { p: [], uv: [], i: [] };
+  const w = {};
+  const end = Math.min(track.length, finishS + 200);
+  for (const side of [-1, 1]) {
+    const bw = walk.p.length / 3, bk = kerb.p.length / 3;
+    let rows = 0;
+    for (let s = 0; s <= end; s += 3, rows++) {
+      const i = Math.round(s / track.step);
+      const yRoad = track.heightAt(s);
+      // kerb: vertical face (road level -> top), then the flat top
+      for (const [lat, y] of [[IN, yRoad - 0.02], [IN, yRoad + KERB], [IN + KW, yRoad + KERB]]) {
+        track.toWorld(s, side * lat, w);
+        kerb.p.push(w.x, y, w.z);
+        kerb.uv.push(lat, s);
+      }
+      for (const c of cols) {
+        const lat = Math.abs(terrain.clampLateral(i, side * c));
+        track.toWorld(s, side * lat, w);
+        const y = Math.max(yRoad, terrain.height(s, side * lat)) + KERB;
+        walk.p.push(w.x, c === cols[0] ? yRoad + KERB : y, w.z);
+        walk.uv.push(lat / 2, s / 2);
+      }
+    }
+    const strip = (o, base, nc) => {
+      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < nc - 1; c++) {
+        const a = base + r * nc + c, b = a + nc;
+        if (side > 0) o.i.push(a, b, a + 1, a + 1, b, b + 1); else o.i.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    };
+    strip(kerb, bk, 3);
+    strip(walk, bw, cols.length);
+  }
+  const mk = (o, mat) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
+    g.setIndex(o.i);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = true;
+    m.frustumCulled = false;
+    group.add(m);
+    return m;
+  };
+  mk(walk, new THREE.MeshStandardMaterial({ map: pavingTexture(renderer), roughness: 0.85, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  mk(kerb, new THREE.MeshStandardMaterial({ color: 0xb4b2ac, roughness: 0.7, metalness: 0, side: THREE.DoubleSide }));
 }

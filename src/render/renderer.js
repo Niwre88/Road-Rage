@@ -155,6 +155,10 @@ export function createRenderer(canvas, device) {
       fx.spot = new THREE.SpotLight(0xfff1dc, 260, 110, 0.42, 0.55, 1.25);
       ns.add(fx.spot, fx.spot.target);
     }
+    else if (theme.city) {
+      fx.lamps = createStreetLamps(race.track, race.finishS, quality, seed, terrain, true, false);
+      ns.add(fx.lamps.group);
+    }
     if (race.weather === 'storm') fx.lightning = createLightning((a) => { if (onLightning) onLightning(a); });
     await step(0.74, 'Motorräder');
 

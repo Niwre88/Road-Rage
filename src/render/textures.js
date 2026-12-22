@@ -456,6 +456,37 @@ export function waterNormalTexture(renderer) {
   });
 }
 
+// Sidewalk: grey concrete slabs (40 x 40 cm) with dark joints, per-slab tone, a few stains. 512 px = 2 m.
+export function pavingTexture(renderer) {
+  return cached('paving', () => {
+    const S = 512, N = 5, cell = S / N;
+    const rng = mulberry32(4242);
+    const [c, ctx] = canvas(S, S);
+    ctx.fillStyle = '#5c5c58';
+    ctx.fillRect(0, 0, S, S);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const v = 128 + Math.floor(rng() * 24), wr = Math.floor(rng() * 6) - 2;
+      ctx.fillStyle = `rgb(${v + wr},${v},${v - 4 - wr})`;
+      ctx.fillRect(x * cell + 2, y * cell + 2, cell - 4, cell - 4);
+      // worn edge highlight + slight shading towards one corner
+      const g = ctx.createLinearGradient(x * cell, y * cell, (x + 1) * cell, (y + 1) * cell);
+      g.addColorStop(0, 'rgba(255,255,255,0.06)'); g.addColorStop(1, 'rgba(0,0,0,0.08)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x * cell + 2, y * cell + 2, cell - 4, cell - 4);
+    }
+    speckle(ctx, S, S, 9000, rng, ['rgba(60,60,58,0.35)', 'rgba(220,220,214,0.25)', 'rgba(100,96,90,0.3)'], 1.6);
+    // stains: dark blotches (gum, water marks)
+    for (let k = 0; k < 18; k++) {
+      const x = rng() * S, y = rng() * S, r = 3 + rng() * (k < 3 ? 40 : 7);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(40,38,34,${k < 3 ? 0.12 : 0.35})`); g.addColorStop(1, 'rgba(40,38,34,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    return finish(c, renderer);
+  });
+}
+
 export function checkerTexture(renderer) {
   const [c, ctx] = canvas(256, 64);
   for (let y = 0; y < 4; y++) for (let x = 0; x < 16; x++) {

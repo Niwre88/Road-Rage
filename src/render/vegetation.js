@@ -369,7 +369,7 @@ const rockTextureFor = (renderer) => rockTexture(renderer, rockTheme || { id: 'm
 // ---------- grass clumps along the road ----------
 const GRASS_BLOCK = 100;
 export function buildGrass(track, terrain, theme, quality, hw, verge) {
-  if (quality === 'low') return null;
+  if (quality === 'low' || theme.city) return null;   // the city has paved sidewalks instead
   const group = new THREE.Group();
   const rng = mulberry32(terrain.seed * 13 + 1);
   // clump: 3 crossed quads with upward normals (lit like the ground)
