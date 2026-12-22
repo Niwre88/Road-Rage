@@ -374,6 +374,7 @@ function ik2(S, T, pole, a, b, outQ) {
 const HIP = [0, 1.0, 0.25], NECK = [0, 1.36, -0.27], SHOULDER = [0.2, 1.3, -0.18];
 // bone lengths (m) and the contact points on the bike the IK reaches for
 const LEG = { thigh: 0.46, shin: 0.45 }, ARM = { upper: 0.3, fore: 0.32 };
+const WRIST_COCK = 1.5;
 const GRIP = [0.3, 0.945, -0.445], PEG = [0.19, 0.585, 0.255];
 function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c) {
   const jc = new THREE.Color(jacket);
@@ -822,9 +823,12 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     const heavy = r.weapon === 'bat' || r.weapon === 'pipe' || r.weapon === 'crowbar';
     if (punching) {
       const twist = pp < 0.3 ? Math.sin((pp / 0.3) * Math.PI / 2) * 0.35 : pp < 0.55 ? 0.35 - Math.sin(((pp - 0.3) / 0.25) * Math.PI / 2) * 0.85 : -0.5 * (1 - ease((pp - 0.55) / 0.45));
-      chestY += -r.punchSide * twist * 0.55;
-      chestZ += r.punchSide * twist * 0.14;
-      chestX += -Math.abs(twist) * 0.06;
+      // shoulders turn well into the swing, the hips follow a little, the bike rolls against the throw
+      chestY += -r.punchSide * twist * (heavy ? 0.9 : 0.75);
+      chestZ += r.punchSide * twist * 0.16;
+      chestX += -Math.abs(twist) * 0.08;
+      pelvis.rotation.y += -r.punchSide * twist * 0.18;
+      lean.rotation.z += -r.punchSide * twist * 0.035;
     }
     chest.rotation.set(chestX, chestY, chestZ);
 
@@ -886,6 +890,18 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
         kneeQ.copy(boneQ).multiply(tmpQ.setFromAxisAngle(AX, -bendL));
         ankles[side].quaternion.copy(kneeQ.invert()).multiply(footQ);
       }
+    }
+
+    // wrist: cocked back during the wind-up (the weapon lies over the shoulder), snaps through at the hit
+    {
+      let cock = 0;
+      if (punching) {
+        if (pp < 0.3) cock = Math.sin((pp / 0.3) * Math.PI / 2);
+        else if (pp < 0.55) { const w = (pp - 0.3) / 0.25; cock = 1 - w * w * 1.25; }
+        else cock = -0.25 * (1 - ease((pp - 0.55) / 0.45));
+      }
+      const holdSide = r.punchSide || 1;
+      for (const k in weaponMeshes) weaponMeshes[k][holdSide].rotation.x = 0.4 + cock * WRIST_COCK * (heavy ? 1 : 0.7);
     }
 
     // head: watch the closest rival / the punch target, otherwise look into the turn
