@@ -196,10 +196,12 @@ export function createRenderer(canvas, device) {
   }
 
   const w = {}, smp = {};
-  function placeOnTrack(obj, track, s, x, yawExtra = 0) {
+  // just back on the bike after a crash: blinks while nobody can hit them
+  const blinkOff = (r) => r.state === 'ride' && r.safeT > 0 && (r.safeT * 7) % 1 < 0.38;
+  function placeOnTrack(obj, track, s, x, yawExtra = 0, air = 0) {
     track.toWorld(s, x, w);
     track.sample(s, smp);
-    obj.position.set(w.x, smp.y, w.z);
+    obj.position.set(w.x, smp.y + air, w.z);
     obj.rotation.order = 'YXZ';
     obj.rotation.set(smp.pitch, -smp.heading - yawExtra, 0);
   }
@@ -230,9 +232,9 @@ export function createRenderer(canvas, device) {
     for (const r of race.riders) {
       const b = world.bikes.get(r);
       const visible = Math.abs(r.s - p.s) < VIEW_RANGE;
-      b.root.visible = visible;
+      b.root.visible = visible && !blinkOff(r);
       if (!visible) continue;
-      placeOnTrack(b.root, track, r.s, r.x, r.state === 'crash' ? 0 : r.yaw);
+      placeOnTrack(b.root, track, r.s, r.x, r.state === 'crash' ? 0 : r.yaw, r.air);
       b.update(r, dt, { cockpit: cockpit && r.isPlayer, look: lookAt(r, race) });
     }
     // police (dynamic)
@@ -241,7 +243,8 @@ export function createRenderer(canvas, device) {
       seenCops.add(c);
       let b = world.cops.get(c);
       if (!b) { b = makeBike(c, world.theme.night); world.cops.set(c, b); scene.add(b.root); }
-      placeOnTrack(b.root, track, c.s, c.x, c.state === 'crash' ? 0 : c.yaw);
+      placeOnTrack(b.root, track, c.s, c.x, c.state === 'crash' ? 0 : c.yaw, c.air);
+      b.root.visible = !blinkOff(c);
       b.update(c, dt, { look: lookAt(c, race) });
     }
     for (const [c, b] of world.cops) if (!seenCops.has(c)) { scene.remove(b.root); b.dispose(); world.cops.delete(c); }
@@ -268,15 +271,16 @@ export function createRenderer(canvas, device) {
     camera.fov += ((camera.userData.baseFov || 62) + (cockpit ? 6 : 0) + fovBoost - camera.fov) * Math.min(1, dt * 3);
     camera.near = cockpit ? 0.05 : 0.1;
     camera.updateProjectionMatrix();
-    const cs = world.camState || (world.camState = { x: p.x, s: p.s, y: 0, roll: 0 });
+    const cs = world.camState || (world.camState = { x: p.x, s: p.s, y: 0, roll: 0, air: 0 });
     cs.x += (p.x - cs.x) * Math.min(1, dt * (cockpit ? 20 : 5));
+    cs.air += ((p.air || 0) * (cockpit ? 1 : 0.55) - cs.air) * Math.min(1, dt * (cockpit ? 25 : 9));
     cs.roll += ((cockpit ? -p.lean * 0.55 : -p.lean * 0.04) - cs.roll) * Math.min(1, dt * 6);
     if (view === 'replay') {
       replayCamera(p, dt, track);
     } else if (cockpit && p.state !== 'crash') {
       track.toWorld(p.s - 0.2, cs.x, w);
       track.sample(p.s, smp);
-      camPos.set(w.x, smp.y + 1.55, w.z);
+      camPos.set(w.x, smp.y + 1.55 + cs.air, w.z);
       track.toWorld(p.s + 30, cs.x * 0.9 + p.vx * 1.2, w);
       camLook.set(w.x, track.sample(p.s + 30, smp).y + 1.0, w.z);
     } else {
@@ -284,7 +288,7 @@ export function createRenderer(canvas, device) {
       track.toWorld(p.s - back, cs.x * 0.88, w);
       const gy = track.sample(p.s - back, smp).y;
       const py = track.sample(p.s, smp).y;
-      camPos.set(w.x, Math.max(gy, py) + 1.95, w.z);
+      camPos.set(w.x, Math.max(gy, py) + 1.95 + cs.air, w.z);
       track.toWorld(p.s + 10, cs.x * 0.95, w);
       camLook.set(w.x, track.sample(p.s + 10, smp).y + 1.0, w.z);
     }
@@ -348,7 +352,7 @@ export function createRenderer(canvas, device) {
       rc.init = false;
     }
     track.toWorld(p.s, p.x, w);
-    const py = track.sample(p.s, smp).y;
+    const py = track.sample(p.s, smp).y + (p.air || 0);
     camLook.set(w.x, py + 0.9, w.z);
     if (rc.kind === 'tv') {
       track.toWorld(rc.anchorS, rc.side * (hw + 5.5), w);
@@ -641,6 +645,7 @@ function createParticles(scene, theme = {}) {
       if (kind === 'crash') for (let i = 0; i < 12; i++) spawn(w.x + (Math.random() - 0.5), y + 0.4, w.z + (Math.random() - 0.5), 0xb8aa98, 1.2, 1.4, (Math.random() - 0.5) * 3, 1 + Math.random() * 1.5, (Math.random() - 0.5) * 3, 2.2);
       if (kind === 'crash') for (let i = 0; i < 10; i++) spawn(w.x, y + 0.4, w.z, 0xffb040, 0.18, 0.45, (Math.random() - 0.5) * 9, Math.random() * 4, (Math.random() - 0.5) * 9, 0.1, true);
       if (kind === 'spark') for (let i = 0; i < 10; i++) spawn(w.x, y + 0.6, w.z, 0xffb040, 0.16, 0.35, (Math.random() - 0.5) * 7, Math.random() * 3.5, (Math.random() - 0.5) * 7, 0.1, true);
+      if (kind === 'land') for (let i = 0; i < 8; i++) spawn(w.x + (Math.random() - 0.5) * 0.5, y + 0.15, w.z + (Math.random() - 0.5) * 0.5, theme.wet ? sprayCol : 0xc4c0b8, 0.5, 0.5, (Math.random() - 0.5) * 3, 0.5 + Math.random(), (Math.random() - 0.5) * 3, 2.2, false, 0.4);
       if (kind === 'hit') for (let i = 0; i < 6; i++) spawn(w.x, y + 1.3, w.z, 0xfff0d0, 0.3, 0.22, (Math.random() - 0.5) * 5, Math.random() * 2.5, (Math.random() - 0.5) * 5, 1.2, true);
     },
     update(dt, race, track, camera) {
@@ -667,12 +672,18 @@ function createParticles(scene, theme = {}) {
             }
             continue;
           }
-          if (r.state !== 'ride') continue;
+          if (r.state !== 'ride' || r.air > 0.12) continue;
           // knee slider on the tarmac in a hard lean: a few sparks off the inside knee
           if (!r.offroad && !theme.wet && Math.abs(r.lean) > 0.6 && r.speed > 20 && Math.random() < 0.55) {
             track.toWorld(r.s - 0.05, r.x + Math.sign(r.lean) * 0.62, w);
             const y = track.sample(r.s).y;
             for (let i = 0; i < 2; i++) spawn(w.x, y + 0.04, w.z, 0xffb050, 0.07, 0.18 + Math.random() * 0.15, (Math.random() - 0.5) * 2.5, 0.4 + Math.random() * 1.2, (Math.random() - 0.5) * 2.5, 0.05, true);
+          }
+          // tyres sliding wide in a bend: smoke off the rear wheel
+          if (r.slide > 0.25 && !r.offroad && !theme.wet) {
+            track.toWorld(r.s - 0.7, r.x, w);
+            const y = track.sample(r.s).y;
+            spawn(w.x, y + 0.2, w.z, 0xd8d8d8, 0.45, 0.6, (Math.random() - 0.5) * 1.4, 0.7, (Math.random() - 0.5) * 1.4, 2.6, false, 0.2 + 0.25 * r.slide);
           }
           if (r.offroad && r.speed > 5) {
             track.toWorld(r.s - 0.8, r.x, w);

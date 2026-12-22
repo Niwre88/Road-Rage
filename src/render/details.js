@@ -51,9 +51,10 @@ export function createSkidMarks(track, quality, wet = false) {
       geo.attributes.color.clearUpdateRanges();
       for (const r of [...race.riders, ...race.police]) {
         if (Math.abs(r.s - focusS) > 150) { trails.delete(r); continue; }
+        if (r.air > 0.12) { trails.delete(r); continue; }
         const crash = r.state === 'crash' && r.speed > 3;
         const brake = r.state === 'ride' && r.brake > 0.75 && r.speed > 14 && !r.offroad;
-        const slide = r.state === 'ride' && Math.abs(r.vx) > 4.5 && r.speed > 18 && !r.offroad;
+        const slide = r.state === 'ride' && (Math.abs(r.vx) > 4.5 || r.slide > 0.2) && r.speed > 18 && !r.offroad;
         if (!crash && !brake && !slide) { trails.delete(r); continue; }
         const half = crash ? 0.28 : 0.07;
         const alpha = wet ? 0.25 : crash ? 0.55 : brake ? 0.45 : 0.35;

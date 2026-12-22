@@ -1,6 +1,7 @@
 // Computer riders: hold a line, dodge traffic, attack whoever is next to them.
 import { findTarget, findKickTarget } from './combat.js';
 import { LANES } from './traffic.js';
+import { planCorner } from './rider.js';
 
 const CENTRIFUGAL = 0.5;
 const tmp = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, curve: 0 };
@@ -25,8 +26,24 @@ function laneBlocked(race, r, laneX, lookAhead) {
   return false;
 }
 
+// Nearest person on the road (online there can be several).
+function nearestHuman(r, race) {
+  let best = null, bd = Infinity;
+  for (const o of race.riders) {
+    if (!(o.isPlayer || o.human) || o === r || o.finished) continue;
+    const d = Math.abs(o.s - r.s);
+    if (d < bd) { bd = d; best = o; }
+  }
+  return best;
+}
+export const ARREST_SPEED = 15;     // m/s: slower than this next to the police and they grab you
+
 export function aiInput(r, race, dt) {
   const b = r.ai;
+  // how each style likes to fight: chance to swing / to kick
+  const style = r.style;
+  const fists = style === 'runner' ? 0.08 : style === 'kicker' ? 0.06 : style === 'blocker' ? 0.6 : 1;
+  const feet = style === 'runner' ? 0.05 : style === 'kicker' ? 3.5 : 1;
   const rng = race.rng;
   const track = race.track;
   const player = race.player;
@@ -42,10 +59,9 @@ export function aiInput(r, race, dt) {
   }
   if (b.cop) factor = 1.03 * (player ? Math.max(1, player.bike.topSpeed / r.bike.topSpeed) : 1);
   r.speedFactor = Math.min(1.12, factor);
-  let targetSpeed = top * r.speedFactor;
-  // slow down for sharp curves a little, better riders less
-  const sharp = Math.abs(tmp.curve);
-  if (sharp > 0.007) targetSpeed *= 1 - (sharp - 0.007) * (30 - 12 * b.skill);
+  let targetSpeed = top * r.speedFactor * (1 + 0.05 * (r.draft || 0));
+  // brake for bends: better riders dare to carry more speed (everybody stays below the limit)
+  const cornerV = planCorner(r, track, 6, 0.9 + 0.07 * b.skill).speed;
 
   // Lane choice: wander, dodge traffic.
   b.laneTimer -= dt;
@@ -59,6 +75,23 @@ export function aiInput(r, race, dt) {
     const ahead = pk.s - r.s;
     if (pk.takenT > 0 || ahead < 4 || ahead > 45) continue;
     if ((pk.kind === 'nitro' && r.nitro < 0.5) || (pk.kind !== 'nitro' && !r.weapon)) { targetX = pk.x; break; }
+  }
+  const human = nearestHuman(r, race);
+  let flee = false, blocking = false;
+  if (human && human.state === 'ride') {
+    const ds = human.s - r.s;
+    // runners (and a thief with fresh loot) keep to the other side of the road and pull away
+    if ((style === 'runner' || (style === 'thief' && r.stolenFrom !== undefined)) && Math.abs(ds) < 16) {
+      flee = true;
+      targetX = human.x > (r.x > human.x ? 2.2 : -0.5) ? -1.9 : 5.6;
+      targetSpeed *= 1.04;
+    }
+    // blockers sit in front of you for a few seconds, then open the door again
+    if (style === 'blocker' && ds < -3 && ds > -24 && (race.time + r.id * 2.3) % 9 < 5) {
+      blocking = true;
+      targetX = Math.max(-5.6, Math.min(5.6, human.x));
+      targetSpeed = Math.min(targetSpeed, human.speed + 2);
+    }
   }
   // Police roadblock ahead: aim for the gap and slow down.
   const block = (race.roadblocks || []).find((bl) => bl.s - r.s > -5 && bl.s - r.s < 170);
@@ -77,48 +110,65 @@ export function aiInput(r, race, dt) {
   }
 
   // Combat: close in on a nearby opponent and swing.
-  let punch = 0;
+  let punch = 0, engaged = false;
   b.punchDelay -= dt;
-  const victim = b.cop ? player : pickVictim(r, race, b.grudge || 0);
+  b.ramWait = Math.max(0, (b.ramWait || 0) - dt);
+  const victim = b.cop ? human : flee ? null : pickVictim(r, race, b.grudge || 0);
   if (victim && victim.state === 'ride') {
     const ds = victim.s - r.s;
     const dx = victim.x - r.x;
     // a rival with a grudge goes for you much more eagerly
     const eager = b.cop ? 1 : victim.isPlayer && b.grudge ? Math.min(1, Math.max(b.aggression, 0.55) + b.grudge * 0.1) : b.aggression;
-    if (Math.abs(ds) < 14 && rng() < eager * 0.9) {
+    // decide for a second or two whether to go for them (not anew in every frame)
+    b.engageT = (b.engageT || 0) - dt;
+    if (b.engageT <= 0) { b.engageT = 1 + rng(); b.engaged = rng() < eager * 0.9; }
+    if (Math.abs(ds) < 14 && b.engaged && !blocking) {
+      engaged = true;
       const side = dx >= 0 ? 1 : -1;
       targetX = victim.x - side * 1.35;
-      targetSpeed = Math.max(targetSpeed * 0.9, victim.speed + ds * 0.8);
+      if (style === 'rammer' && b.ramWait <= 0) targetX = victim.x + side * 0.6;                       // straight into them
+      if (style === 'kicker') targetX = victim.x - (victim.x >= 0 ? 1 : -1) * 1.2;                       // from the inside, towards the ditch
+      // wait for a person who is a bit slower, so there is a fight at all
+      targetSpeed = Math.max(targetSpeed * (victim.isPlayer || victim.human ? 0.58 : 0.9), victim.speed + ds * 0.8);
       targetSpeed = Math.min(targetSpeed, top * r.speedFactor);
     }
     if (b.cop && ds > 0) targetSpeed = top * r.speedFactor;
     for (const side of [-1, 1]) {
       const t = findTarget(r, side, [victim]);
-      if (t && b.punchDelay <= 0 && rng() < eager * dt * 3.2) {
+      if (t && b.punchDelay <= 0 && rng() < eager * fists * dt * 3.2) {
         punch = side;
         b.punchDelay = 0.7 + (1 - eager) * 1.2;
       }
     }
   }
-  if (!punch && b.punchDelay <= 0 && b.aggression > 0.3) {
+  if (!punch && !flee && b.punchDelay <= 0 && b.aggression > 0.3) {
     for (const side of [-1, 1]) {
-      if (findTarget(r, side, race.riders) && rng() < b.aggression * dt * 1.8) { punch = side; b.punchDelay = 0.9; }
+      if (findTarget(r, side, race.riders) && rng() < b.aggression * fists * dt * 1.8) { punch = side; b.punchDelay = 0.9; }
     }
   }
 
   // Kick whoever is right next to us, especially close to the rails or oncoming lane.
   let kick = 0;
   b.kickDelay -= dt;
-  if (b.kickDelay <= 0 && !b.cop) {
+  if (b.kickDelay <= 0 && r.punchT <= 0 && !b.cop) {
     for (const side of [-1, 1]) {
       const t = findKickTarget(r, side, race.riders);
       const danger = t ? Math.abs(t.x) > race.track.halfWidth - 2 || t.x < -1 : false;
-      if (t && rng() < b.aggression * dt * (danger ? 4 : 1.4)) { kick = side; b.kickDelay = 1.4 + rng() * 2; break; }
+      if (t && rng() < b.aggression * feet * dt * (danger ? 4 : 1.4)) { kick = side; b.kickDelay = style === 'kicker' ? 0.9 + rng() * 1.2 : 1.4 + rng() * 2; break; }
     }
   }
+  // Police: somebody lies on the road or crawls along? Stop beside them for the arrest.
+  let grab = false;
+  if (b.cop && human && !human.finished && (human.state === 'crash' || human.speed < ARREST_SPEED) && Math.abs(human.s - r.s) < 90) {
+    const ds = human.s - r.s;
+    grab = true;
+    targetX = human.x + (r.x >= human.x ? 1.8 : -1.8);
+    targetSpeed = ds > 3 ? Math.min(targetSpeed, human.speed + Math.sqrt(2 * 7 * (ds - 3))) : human.speed * 0.8;
+  }
+  targetSpeed = Math.min(targetSpeed, cornerV);
   // Nitro on straights when far enough behind the leader or to catch the player.
   const straight = Math.abs(tmp.curve) < 0.004;
-  const nitro = !b.cop && straight && r.nitro > 0.35 && !r.finished && (b.boosting || rng() < dt * 0.25 * b.skill);
+  const nitro = !b.cop && straight && r.speed < cornerV - 4 && r.nitro > (flee ? 0.1 : 0.35) && !r.finished && (b.boosting || rng() < dt * (flee ? 1.5 : 0.25 * b.skill));
   b.boosting = nitro && r.nitro > 0.05;
 
   // Steering controller with curve feed-forward.
@@ -132,7 +182,7 @@ export function aiInput(r, race, dt) {
     punch = 0;
   }
   const throttle = r.speed < targetSpeed ? 1 : 0.1;
-  const brake = r.speed > targetSpeed + 4 ? 0.6 : r.finished && r.speed > targetSpeed ? 0.4 : 0;
+  const brake = grab && r.speed > targetSpeed + 1 ? 1 : r.speed > cornerV + 0.5 ? 0.75 : r.speed > targetSpeed + (engaged ? 1.5 : 4) ? 0.6 : r.finished && r.speed > targetSpeed ? 0.4 : 0;
   return { throttle, brake, steer, punch, kick, nitro };
 }
 

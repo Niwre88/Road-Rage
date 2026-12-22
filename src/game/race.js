@@ -4,7 +4,7 @@ import { buildTrack } from '../track/track.js';
 import { makeSegments, RIVALS, BIKES } from '../core/data.js';
 import { mulberry32 } from '../core/rng.js';
 import { createRider, stepRider, topSpeedOf, PUNCH_TIME, PUNCH_WINDUP, KICK_TIME, KICK_WINDUP } from './rider.js';
-import { resolvePunch, resolveKick, crash, updateCrash, RIVAL_WEAPONS, NITRO_GAIN } from './combat.js';
+import { resolvePunch, resolveKick, crash, updateCrash, CRASH_TIME, RIVAL_WEAPONS, NITRO_GAIN } from './combat.js';
 
 // Pickups every few hundred metres near the road edge: a weapon or a nitro can.
 export function planPickups(track, finishS, rng, level = 1) {
@@ -26,13 +26,21 @@ function pickWeapon(rng, level) {
   for (const k of RIVAL_WEAPONS) { t -= weights[k]; if (t <= 0) return k; }
   return 'club';
 }
-import { aiInput, makeBrain } from './ai.js';
+import { aiInput, makeBrain, ARREST_SPEED } from './ai.js';
 import { Traffic } from './traffic.js';
 import { planRoadside, railAt } from '../track/roadside.js';
 
 const GRID_X = [-5.2, -1.8, 1.8, 5.2];
 const OBSTACLE_X = 7; // metres beyond the asphalt where trees/rails start
-const BUST_RANGE = 30;
+// Arrest: a policeman within this range fills the meter while you are down or crawling along.
+const ARREST_RANGE = 14;
+const ARREST_STOPPED = 60;          // one who is pulling up nearby comes over on foot
+const ARREST_GRACE = [3.4, 3, 2.5, 2.1, 1.8];   // s left to get away after getting back on, by level
+// Slipstream: distance behind and beside the vehicle in front
+const DRAFT = { min: 2, max: 17, lat: 1.2, build: 0.7, fade: 1.4 };
+// Near miss: free space (m) beside a car that still counts, nitro for oncoming / same direction
+const NEAR = { gap: 1.0, oncoming: 0.16, same: 0.07, minClosing: 12 };
+const RAM = { push: 5, damage: 6, wait: 2.6 };
 export const RUNOUT = 320;
 const RAIL_X = 1.3; // guard rail distance beyond the asphalt edge
 
@@ -67,6 +75,7 @@ export class Race {
       if (nm) pool = [nm, ...pool.slice(0, 6)];
     }
     this.riders = [];
+    this.arrest = 0;          // 0..1, 1 = busted
     let k = 0;
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 4; col++) {
@@ -88,10 +97,14 @@ export class Race {
         if (nemesis && p.name === nemesis.name) { r.ai.grudge = nemesis.grudge; r.nemesis = true; if (!r.weapon) r.weapon = pickWeapon(rng, level + 1); }
         // armed at the start: about 2 of 7 rivals on level 1, one more per level (brawlers more often)
         if (rng() < Math.min(0.95, 0.12 + 0.14 * (level - 1) + p.weapon * 0.4)) r.weapon = pickWeapon(rng, level);
+        r.style = p.style;
+        if (r.style === 'thief') r.weapon = null;   // he wants yours
         this.riders.push(r);
       }
     }
-    for (const r of this.riders) r.grip = this.grip;
+    // bends forgive more on the first levels
+    this.cornerHelp = [1.15, 1.07][level - 1] || 1;
+    for (const r of this.riders) { r.grip = this.grip; r.cornerHelp = this.cornerHelp; }
     this.traffic = traffic ? new Traffic(rng, { density: (5 + level * 1.6) * (trackDef.traffic || 1), trackLength: this.finishS }) : null;
     if (this.traffic) this.traffic.update(0, this.player.s);
     // online: null (offline) | 'host' (authoritative) | 'client' (simulates only its own rider)
@@ -110,7 +123,7 @@ export class Race {
   // A grid slot driven by a person instead of the AI.
   makeHuman(id, { name, bike, color }) {
     const r = this.byId(id);
-    r.ai = null; r.weapon = 'club'; r.human = true;
+    r.ai = null; r.weapon = 'club'; r.human = true; r.style = null;
     r.name = name; r.bike = bike; r.color = color;
     return r;
   }
@@ -127,7 +140,7 @@ export class Race {
 
   // Network state for a puppet: it dead-reckons from here and eases towards it.
   netUpdate(r, st, lock = false) {
-    r.net = { s: st.s, x: st.x, speed: st.speed, age: 0 };
+    r.net = { s: st.s, x: st.x, speed: st.speed, air: st.air || 0, age: 0 };
     if (Math.abs(st.s - r.s) > 25 || !r.netInit) { r.s = st.s; r.x = st.x; r.netInit = true; }
     r.speed = st.speed; r.vx = st.vx ?? r.vx; r.lean = st.lean ?? r.lean; r.yaw = st.yaw ?? r.yaw;
     if (r.netLockT > 0 && !lock) return;   // the host just changed this rider (hit, crash, weapon): wait for the client to catch up
@@ -140,6 +153,7 @@ export class Race {
       }
     }
     if (st.health !== undefined) r.health = st.health;
+    if (st.safeT !== undefined) r.safeT = st.safeT;
     if (st.weapon !== undefined) r.weapon = st.weapon;
     if (st.bikeDamage !== undefined) r.bikeDamage = st.bikeDamage;
     if (st.knockouts !== undefined) r.knockouts = st.knockouts;
@@ -168,6 +182,8 @@ export class Race {
     r.hitFlash = Math.max(0, r.hitFlash - dt);
     r.wobble = Math.max(0, r.wobble - dt * 1.5);
     r.netLockT = Math.max(0, (r.netLockT || 0) - dt);
+    r.safeT = Math.max(0, r.safeT - dt);
+    r.air += ((r.net ? r.net.air : 0) - r.air) * Math.min(1, 14 * dt);
     if (r.state === 'crash') r.crashT += dt;
     r.s += r.speed * dt;
     if (r.net) {
@@ -202,7 +218,7 @@ export class Race {
       id: r.id, s: R(r.s), x: R(r.x), speed: R(r.speed), vx: R(r.vx), lean: R(r.lean), yaw: R(r.yaw),
       state: r.state, crashT: R(r.crashT), crashSide: r.crashSide || 0, crashSpeed: R(r.crashSpeed || 0),
       punchT: R(r.punchT), punchSide: r.punchSide, kickT: R(r.kickT), kickSide: r.kickSide, boost: r.boost ? 1 : 0, nitro: R(r.nitro),
-      weapon: r.weapon, health: Math.round(r.health),
+      weapon: r.weapon, health: Math.round(r.health), air: R(r.air), safeT: R(r.safeT),
       finished: r.finished, finishTime: R(r.finishTime), place: r.place, hitFlash: R(r.hitFlash), knockouts: r.knockouts,
     });
     return {
@@ -264,7 +280,7 @@ export class Race {
     return {
       t: 'st', s: R(p.s), x: R(p.x), speed: R(p.speed), vx: R(p.vx), lean: R(p.lean), yaw: R(p.yaw),
       state: p.state, crashT: R(p.crashT), crashSide: p.crashSide || 0, crashSpeed: R(p.crashSpeed || 0),
-      kickT: R(p.kickT), kickSide: p.kickSide, boost: p.boost ? 1 : 0, nitro: R(p.nitro),
+      kickT: R(p.kickT), kickSide: p.kickSide, boost: p.boost ? 1 : 0, nitro: R(p.nitro), air: R(p.air), safeT: R(p.safeT),
       health: Math.round(p.health), weapon: p.weapon, bikeDamage: Math.round(p.bikeDamage), knockouts: p.knockouts,
       finished: p.finished, finishTime: R(p.finishTime), place: p.place, hitFlash: R(p.hitFlash),
     };
@@ -283,12 +299,13 @@ export class Race {
       else if (m.fall) { crash(b, 'kick', m.side); this.emit('crash', { rider: b, cause: 'kick' }); }
       if (m.taken) b.weapon = null;
     } else b.hitFlash = 0.3;
+    if (m.ram) { this.emit('ram', { attacker: a, target: b }); return; }
     if (a === this.player) {
       if (m.ko) a.knockouts++;
       if (m.taken) a.weapon = m.taken;
       a.nitro = Math.min(1, a.nitro + (m.ko ? NITRO_GAIN.ko : m.kick ? NITRO_GAIN.kick : NITRO_GAIN.hit));
     }
-    this.emit('hit', { attacker: a, target: b, damage: m.dmg, knockedOut: m.ko, weaponTaken: m.taken || null, weapon: m.kick ? null : (m.taken || a.weapon), kick: !!m.kick });
+    this.emit('hit', { attacker: a, target: b, damage: m.dmg, knockedOut: m.ko, weaponTaken: m.taken || null, weapon: m.kick ? null : (m.taken || a.weapon), kick: !!m.kick, stolen: m.st === 1, recovered: m.st === 2 });
   }
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
@@ -299,7 +316,8 @@ export class Race {
     const cop = createRider({ id: 100 + this.copSeq++, name: 'Polizei', bike, s, x: -1.8, color: 0x1d3c8f });
     cop.ai = makeBrain({ skill: 0.9, aggression: 1, cop: true }, this.rng);
     cop.isCop = true;
-    cop.grip = this.grip;
+    cop.grip = this.grip; cop.cornerHelp = this.cornerHelp;
+    cop.tune = { engine: 0, brakes: 6, tyres: 0 };   // stops hard for an arrest
     cop.weapon = 'baton';
     cop.speed = this.player.speed;
     this.police.push(cop);
@@ -366,6 +384,7 @@ export class Race {
         let input;
         if (r.isPlayer) input = this.result ? this.playerAutopilot() : playerInput;
         else input = aiInput(r, this, dt);
+        this.updateDraft(r, all, dt);
         stepRider(r, input, track, dt);
         if (r.punchStarted) {
           this.emit('swing', { rider: r, side: r.punchSide });
@@ -377,6 +396,7 @@ export class Race {
           if (this.net === 'client' && r.isPlayer) this.outbox.push({ t: 'kick', side: r.kickSide });
         }
         if (r.kickReady && this.net !== 'client') this.resolveKickHit(r, all);
+        if (r.landed && r.landed.airT > 0.3) this.emit('land', { rider: r, ...r.landed });
         if (r.state === 'ride') this.collectPickups(r);
         // Guard rails
         const side = r.x > 0 ? 1 : -1;
@@ -427,16 +447,53 @@ export class Race {
 
     // Busted / wrecked
     const p = this.player;
-    if (!this.result && p.state === 'crash') {
-      const cop = this.police.find((c) => c.state !== 'crash' && Math.abs(c.s - p.s) < BUST_RANGE);
-      if (cop) {
-        this.endRace({ busted: true, fine: 400 * this.level + Math.round(this.rng() * 200), place: this.riders.length });
-        this.emit('busted', { rider: p });
-      }
-    }
+    if (!this.result) this.updateArrest(dt);
     if (!this.result && p.bikeDamage >= 100 && p.state !== 'crash') {
       this.endRace({ wrecked: true, place: this.riders.length });
       this.emit('wrecked', { rider: p });
+    }
+  }
+
+  // Police close by while you lie on the road or crawl along: the meter fills. Ride off (or knock
+  // them down) before it is full and it drains again.
+  updateArrest(dt) {
+    const p = this.player;
+    const down = p.state === 'crash' || (p.state === 'ride' && p.speed < ARREST_SPEED);
+    const cop = down && this.police.some((c) => c.state === 'ride' && Math.abs(c.s - p.s) < (c.speed < 22 ? ARREST_STOPPED : ARREST_RANGE));
+    const was = this.arrest;
+    if (cop) this.arrest += dt / (CRASH_TIME + ARREST_GRACE[Math.min(4, this.level - 1)]);
+    else if (p.state !== 'crash') this.arrest = Math.max(0, this.arrest - dt / 2.5);
+    if (cop && was === 0) this.emit('arrest', { rider: p });
+    if (was > 0 && this.arrest === 0) this.emit('escaped', { rider: p });
+    if (this.arrest >= 1) {
+      this.arrest = 1;
+      this.endRace({ busted: true, fine: 400 * this.level + Math.round(this.rng() * 200), place: this.riders.length });
+      this.emit('busted', { rider: p });
+    }
+  }
+
+  // Riding right behind somebody: builds up in under a second and lasts a moment after pulling out.
+  updateDraft(r, all, dt) {
+    const behind = (o) => { const ds = o.s - r.s; return ds > DRAFT.min && ds < DRAFT.max && Math.abs(o.x - r.x) < DRAFT.lat && o.speed > 15; };
+    const on = r.state === 'ride' && r.speed > 22 && !r.offroad
+      && (all.some((o) => o !== r && o.state !== 'crash' && behind(o)) || (this.traffic ? this.traffic.cars.some((c) => c.dir > 0 && !c.parked && behind(c)) : false));
+    r.draft = on ? Math.min(1, r.draft + dt / DRAFT.build) : Math.max(0, r.draft - dt / DRAFT.fade);
+  }
+
+  // A rammer bangs into somebody: a hard shove, a little damage, never a knockout.
+  tryRam(a, b, dx) {
+    if (a.style !== 'rammer' || !a.ai || a.ai.ramWait > 0 || a.vx * Math.sign(dx) < 0.8 || b.safeT > 0) return;
+    const side = Math.sign(dx) || 1;
+    a.ai.ramWait = RAM.wait;
+    b.health = Math.max(1, b.health - RAM.damage);
+    b.lastHitT = 0; b.hitFlash = 0.25;
+    b.vx += side * RAM.push;
+    b.wobble = Math.min(1, b.wobble + 0.8);
+    a.vx = -side * 1.5;
+    this.emit('ram', { attacker: a, target: b });
+    if (this.net === 'host' && b.puppet) {
+      b.netLockT = 0.6;
+      this.outbox.push({ t: 'hit', a: a.id, b: b.id, dmg: RAM.damage, side, ko: false, taken: null, kick: true, fall: false, ram: true });
     }
   }
 
@@ -485,7 +542,7 @@ export class Race {
     if (this.net === 'host') {
       if (hit.target.puppet) hit.target.netLockT = 0.6;
       if (r.puppet && hit.weaponTaken) r.netLockT = 0.6;
-      this.outbox.push({ t: 'hit', a: r.id, b: hit.target.id, dmg: hit.damage, side: r.punchSide, ko: hit.knockedOut, taken: hit.weaponTaken || null });
+      this.outbox.push({ t: 'hit', a: r.id, b: hit.target.id, dmg: hit.damage, side: r.punchSide, ko: hit.knockedOut, taken: hit.weaponTaken || null, st: hit.stolen ? 1 : hit.recovered ? 2 : 0 });
     }
   }
 
@@ -516,7 +573,9 @@ export class Race {
         const b = all[j];
         if (b.state === 'crash') continue;
         const ds = b.s - a.s, dx = b.x - a.x;
+        if (a.safeT > 0 || b.safeT > 0) continue;
         if (Math.abs(ds) < 1.9 && Math.abs(dx) < 0.85) {
+          if (this.net !== 'client') { this.tryRam(a, b, dx); this.tryRam(b, a, -dx); }
           const push = (0.85 - Math.abs(dx)) * 0.5 * (dx >= 0 ? 1 : -1);
           if (!a.puppet) { a.x -= push; a.vx -= push * 4; }
           if (!b.puppet) { b.x += push; b.vx += push * 4; }
@@ -533,7 +592,10 @@ export class Race {
       for (const r of all) {
         if (r.state === 'crash' || r.puppet) continue;
         const ds = Math.abs(r.s - c.s), dx = Math.abs(r.x - c.x);
+        if (r.isPlayer) this.checkNearMiss(r, c, dx);
         if (ds < c.len / 2 + 0.9 && dx < c.width / 2 + 0.35) {
+          // just back on the bike: pass through, and stay protected until clear of the car
+          if (r.safeT > 0) { r.safeT = Math.max(r.safeT, 0.15); continue; }
           crash(r, 'car', r.x >= c.x ? 1 : -1);
           if (c.dir > 0) r.speed = Math.min(r.speed, c.speed); else r.speed *= 0.2;
           c.brakeT = 1.5;
@@ -544,6 +606,21 @@ export class Race {
         }
       }
     }
+  }
+
+  // Counted once the car is completely behind: how close did it get?
+  checkNearMiss(r, c, dx) {
+    const ahead = c.s - r.s, reach = c.len / 2 + 1;
+    if (ahead > reach) { c.nearGap = Infinity; return; }
+    if (c.nearGap === undefined) return;             // came from behind or appeared beside us
+    if (ahead > -reach) { c.nearGap = Math.min(c.nearGap, dx - c.width / 2 - 0.35); return; }
+    const gap = c.nearGap;
+    c.nearGap = undefined;
+    const closing = r.speed - c.dir * c.speed;
+    if (c.parked || r.state !== 'ride' || r.safeT > 0 || gap > NEAR.gap || closing < NEAR.minClosing) return;
+    const oncoming = c.dir < 0;
+    r.nitro = Math.min(1, r.nitro + (oncoming ? NEAR.oncoming : NEAR.same));
+    this.emit('nearMiss', { rider: r, car: c, oncoming });
   }
 
   updatePolice(dt) {

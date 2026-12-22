@@ -29,22 +29,49 @@ export const LEVEL_COUNT = 5;
 export const trackLength = (level) => 3200 + 700 * (Math.min(Math.max(level, 1), LEVEL_COUNT) - 1);
 
 // Rival riders: skill 0..1 (speed + line), aggression 0..1 (how often they attack), weapon chance.
+// style: how they fight – brawler (swings), rammer (rides into you), kicker (shoves you off the road),
+// blocker (cuts in front of you), runner (keeps away), thief (starts unarmed, wants your weapon).
 export const RIVALS = [
-  { name: 'Kralle', color: 0xe63946, skill: 0.75, aggression: 0.9, weapon: 0.6 },
-  { name: 'Rocco', color: 0xffb703, skill: 0.65, aggression: 0.7, weapon: 0.4 },
-  { name: 'Mara', color: 0x8ecae6, skill: 0.85, aggression: 0.35, weapon: 0.1 },
-  { name: 'Dusty', color: 0xbc6c25, skill: 0.55, aggression: 0.6, weapon: 0.3 },
-  { name: 'Vex', color: 0x7209b7, skill: 0.9, aggression: 0.55, weapon: 0.3 },
-  { name: 'Bruno', color: 0x6a994e, skill: 0.5, aggression: 0.95, weapon: 0.8 },
-  { name: 'Lena', color: 0xff70a6, skill: 0.8, aggression: 0.45, weapon: 0.2 },
-  { name: 'Tank', color: 0x495057, skill: 0.45, aggression: 1.0, weapon: 0.9 },
-  { name: 'Silva', color: 0xadb5bd, skill: 0.7, aggression: 0.5, weapon: 0.2 },
-  { name: 'Jojo', color: 0x06d6a0, skill: 0.6, aggression: 0.4, weapon: 0.1 },
-  { name: 'Grizzly', color: 0x582f0e, skill: 0.62, aggression: 0.85, weapon: 0.7 },
-  { name: 'Nico', color: 0x00b4d8, skill: 0.72, aggression: 0.6, weapon: 0.3 },
-  { name: 'Raven', color: 0x212529, skill: 0.88, aggression: 0.7, weapon: 0.5 },
-  { name: 'Sputnik', color: 0xf77f00, skill: 0.58, aggression: 0.5, weapon: 0.2 },
+  { name: 'Kralle', color: 0xe63946, skill: 0.75, aggression: 0.9, weapon: 0.6, style: 'thief' },
+  { name: 'Rocco', color: 0xffb703, skill: 0.65, aggression: 0.7, weapon: 0.4, style: 'brawler' },
+  { name: 'Mara', color: 0x8ecae6, skill: 0.85, aggression: 0.35, weapon: 0.1, style: 'runner' },
+  { name: 'Dusty', color: 0xbc6c25, skill: 0.55, aggression: 0.6, weapon: 0.3, style: 'kicker' },
+  { name: 'Vex', color: 0x7209b7, skill: 0.9, aggression: 0.55, weapon: 0.3, style: 'blocker' },
+  { name: 'Bruno', color: 0x6a994e, skill: 0.5, aggression: 0.95, weapon: 0.8, style: 'brawler' },
+  { name: 'Lena', color: 0xff70a6, skill: 0.8, aggression: 0.45, weapon: 0.2, style: 'runner' },
+  { name: 'Tank', color: 0x495057, skill: 0.45, aggression: 1.0, weapon: 0.9, style: 'rammer' },
+  { name: 'Silva', color: 0xadb5bd, skill: 0.7, aggression: 0.5, weapon: 0.2, style: 'blocker' },
+  { name: 'Jojo', color: 0x06d6a0, skill: 0.6, aggression: 0.4, weapon: 0.1, style: 'runner' },
+  { name: 'Grizzly', color: 0x582f0e, skill: 0.62, aggression: 0.85, weapon: 0.7, style: 'rammer' },
+  { name: 'Nico', color: 0x00b4d8, skill: 0.72, aggression: 0.6, weapon: 0.3, style: 'kicker' },
+  { name: 'Raven', color: 0x212529, skill: 0.88, aggression: 0.7, weapon: 0.5, style: 'thief' },
+  { name: 'Sputnik', color: 0xf77f00, skill: 0.58, aggression: 0.5, weapon: 0.2, style: 'brawler' },
 ];
+
+export const STYLES = {
+  brawler: { name: 'Schläger' }, rammer: { name: 'Rammer' }, kicker: { name: 'Treter' },
+  blocker: { name: 'Blocker' }, runner: { name: 'Ausreißer' }, thief: { name: 'Dieb' },
+};
+
+// A short crest on a straight: fast riders take off over it.
+const CREST_LEN = 40, CREST_H = 2.4;
+function addCrests(segs, rng) {
+  const out = [];
+  let left = 3;
+  segs.forEach((g, i) => {
+    const last = i === segs.length - 1;
+    const fits = i > 0 && !g.curve && g.len >= 2 * CREST_LEN + 60
+      && Math.abs(g.hill) / (g.len - 2 * CREST_LEN) < 0.045;   // otherwise the rest of the slope gets too steep
+    if (!fits || !(last || (left > 1 && rng() < 0.7))) { out.push(g); return; }
+    left--;
+    const rest = g.len - 2 * CREST_LEN, before = last ? 40 : rest / 2;
+    // the slope of the straight itself is kept on the parts around the crest
+    out.push({ len: before, curve: 0, hill: g.hill * before / rest });
+    out.push({ len: CREST_LEN, curve: 0, hill: CREST_H }, { len: CREST_LEN, curve: 0, hill: -CREST_H });
+    out.push({ len: rest - before, curve: 0, hill: g.hill * (rest - before) / rest });
+  });
+  return out;
+}
 
 const MAX_HEADING = 1.25;
 // Builds the curve/hill layout of a track for a level. Deterministic per track+level.
@@ -85,5 +112,5 @@ export function makeSegments(track, level) {
     used += len;
   }
   segs.push({ len: total - used, curve: 0, hill: 0 });
-  return segs;
+  return addCrests(segs, mulberry32(track.seed * 17 + level * 311));
 }

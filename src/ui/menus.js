@@ -200,13 +200,18 @@ export function createMenus(root, device) {
         <ul class="rules">
           <li>Schlag Gegner vom Motorrad, wenn sie neben dir fahren. Viele Rivalen sind bewaffnet: <b>Knüppel</b>, <b>Kette</b>, <b>Baseballschläger</b>, <b>Eisenrohr</b> oder <b>Brecheisen</b>. Die Polizei hat einen <b>Schlagstock</b>.</li>
           <li><b>Tritt:</b> wenig Schaden, aber er schubst den Gegner zur Seite – in die Leitplanke, in den Gegenverkehr oder vom Motorrad.</li>
-          <li><b>Nitro</b> (Shift bzw. ⚡ halten) füllt sich langsam von selbst, schneller durch Treffer, Tritte, K.O.s und die blauen Kanister am Straßenrand. Dort liegen auch Waffen.</li>
+          <li><b>Nitro</b> (Shift bzw. ⚡ halten) füllt sich langsam von selbst, schneller durch Treffer, Tritte, K.O.s, knappes Vorbeifahren am Gegenverkehr und die blauen Kanister am Straßenrand. Dort liegen auch Waffen.</li>
+          <li><b>Kurven:</b> Bist du zu schnell, erscheint ein Pfeil mit dem passenden Tempo – dann bremsen, sonst rutschst du nach außen. Bei Regen und Schnee gilt das früher, bessere Reifen und Bremsen helfen.</li>
+          <li><b>Windschatten:</b> Dicht hinter anderen wirst du schneller. Der Schwung hält nach dem Ausscheren noch kurz an.</li>
+          <li><b>Kuppen:</b> Bei hohem Tempo hebst du ab. In der Luft kannst du nicht lenken oder bremsen.</li>
+          <li><b>Gegner haben ihren eigenen Stil:</b> Manche rammen, treten oder blocken, andere hauen ab. Diebe klauen deine Waffe – ein Treffer holt sie zurück.</li>
+          <li><b>Nach einem Sturz</b> blinkst du etwa zwei Sekunden: So lange kann dir nichts passieren, außer du schlägst selbst zu.</li>
           <li><b>👊 über einem Gegner</b> heißt: Er ist in Reichweite. Der Pfeil zeigt, zu welcher Seite du schlägst – steht er auf der anderen Seite, dreht dein Schlag automatisch dorthin.</li>
           <li>Du startest mit einem Knüppel und schlägst mit den normalen Schlagtasten. <b>Waffe wechseln:</b> über ein anderes Waffen-Symbol auf der Straße fahren – die neue ersetzt die alte.</li>
           <li>Knock einen bewaffneten Fahrer aus, dann gehört seine Waffe dir (deine alte fällt weg). Triffst du ihn mitten im Ausholen, kannst du sie ihm auch direkt aus der Hand reißen.</li>
           <li>Achtung vor Gegenverkehr, Leitplanken und Bäumen – jeder Sturz beschädigt dein Motorrad. Bei 0% Zustand ist es ein Totalschaden.</li>
           <li>Ab Level 3 errichtet die Polizei <b>Straßensperren</b> – such die Lücke!</li>
-          <li>Ab Level 2 ist die <b>Polizei</b> unterwegs. Liegst du am Boden, während sie in der Nähe ist: verhaftet und Strafe zahlen!</li>
+          <li>Ab Level 2 ist die <b>Polizei</b> unterwegs. Liegst du neben ihr am Boden oder fährst zu langsam, füllt sich der Balken „Verhaftung“. Gib sofort Gas, bevor er voll ist – sonst zahlst du Strafe!</li>
           <li>Platz 1–3 bringt Preisgeld. Kauf dir in der Garage schnellere Motorräder.</li>
           <li><b>Online mit Freunden:</b> Einer erstellt einen Raum und teilt den Code oder Link, die anderen treten bei. Jeder fährt mit seinem eigenen Motorrad, freie Plätze fahren KI-Gegner. Online-Rennen ändern deinen Spielstand nicht.</li>
         </ul>

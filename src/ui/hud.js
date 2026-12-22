@@ -1,4 +1,5 @@
 // In-race overlay: dashboard with gauges, place, progress, health bars, messages.
+import { cornerWarning } from '../game/rider.js';
 import { WEAPON_NAMES, WEAPON_ICONS } from '../game/combat.js';
 
 export function createHud(root, device) {
@@ -10,7 +11,9 @@ export function createHud(root, device) {
       <div class="hud-progress"><div class="hud-track"></div><div class="hud-dist"></div></div>
       <div class="hud-time">0:00.0</div>
     </div>
-    <div class="hud-alerts"><div class="hud-cop">🚨 POLIZEI</div><div class="hud-weapon"></div></div>
+    <div class="hud-alerts"><div class="hud-cop">🚨 POLIZEI</div><div class="hud-weapon"></div><div class="hud-draft">💨 WINDSCHATTEN</div></div>
+    <div class="hud-curve"><b></b><span></span></div>
+    <div class="hud-arrest"><label>🚨 VERHAFTUNG – GIB GAS!</label><div><i></i></div></div>
     <div class="hud-msg"></div>
     <div class="hud-dash"><canvas class="hud-gauges"></canvas></div>
     <div class="hud-bars hud-bars-left">
@@ -34,6 +37,9 @@ export function createHud(root, device) {
   const $ = (s) => el.querySelector(s);
   const placeB = $('.hud-place b'), placeN = $('.hud-place span'), time = $('.hud-time'), dist = $('.hud-dist');
   const trackEl = $('.hud-track'), msg = $('.hud-msg'), cop = $('.hud-cop'), weapon = $('.hud-weapon');
+  const draft = $('.hud-draft'), curve = $('.hud-curve'), curveB = $('.hud-curve b'), curveS = $('.hud-curve span');
+  const arrest = $('.hud-arrest'), arrestI = $('.hud-arrest i'), arrestL = $('.hud-arrest label');
+  let curveT = 0, curveDir = 0;
   const nos = $('.nos'), nosBar = $('.bar.nitro');
   const hp = $('.hp'), dmg = $('.dmg'), rhp = $('.rhp'), rname = $('.rival-name'), rivalBar = $('.bar.rival');
   const canvas = $('.hud-gauges');
@@ -170,6 +176,22 @@ export function createHud(root, device) {
       cop.classList.toggle('on', !!race.sirenOn);
       weapon.textContent = p.weapon ? (WEAPON_ICONS[p.weapon] || '') + ' ' + WEAPON_NAMES[p.weapon] : '';
       weapon.classList.toggle('on', !!p.weapon);
+      draft.classList.toggle('on', p.draft > 0.35 && p.state === 'ride');
+      // "too fast for this bend": arrow + the speed that would fit; held briefly so it doesn't flicker
+      const warn = p.state === 'ride' && !p.finished ? cornerWarning(p, race.track) : null;
+      curveT = warn ? 0.35 : p.state === 'ride' ? curveT - dt : 0;
+      if (warn) {
+        if (warn.dir !== curveDir) { curveDir = warn.dir; curveB.textContent = curveDir < 0 ? '«««' : '»»»'; }
+        curveS.textContent = Math.round(warn.speed * 0.36) * 10 + ' km/h';
+      }
+      curve.classList.toggle('on', curveT > 0);
+      curve.classList.toggle('slide', p.slide > 0.25);
+      arrest.classList.toggle('on', race.arrest > 0 && !race.result);
+      if (race.arrest > 0) {
+        arrestI.style.width = Math.round(race.arrest * 100) + '%';
+        const text = p.state === 'crash' ? '🚨 POLIZEI KOMMT – GLEICH VOLLGAS!' : '🚨 VERHAFTUNG – GIB GAS!';
+        if (arrestL.textContent !== text) arrestL.textContent = text;
+      }
       if (msgT > 0) { msgT -= dt; if (msgT <= 0) msg.classList.remove('show'); }
       drawT -= dt;
       if (drawT <= 0) { drawT = 1 / 40; drawDash(race); }

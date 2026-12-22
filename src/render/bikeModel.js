@@ -766,7 +766,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
 
   root.traverse((o) => { if (o.isMesh && o !== blob && o.material !== M.lights) o.castShadow = true; });
 
-  const state = { wheelRot: 0, t: 0, prevSpeed: 0, accel: 0, headYaw: 0, hang: 0, crash: null, footDown: 1, sprZ: 0, sprV: 0, sprX: 0, sprXV: 0, pit: 0, pitV: 0 };
+  const state = { wheelRot: 0, t: 0, prevSpeed: 0, accel: 0, headYaw: 0, hang: 0, crash: null, footDown: 1, sprZ: 0, sprV: 0, sprX: 0, sprXV: 0, air: 0, pit: 0, pitV: 0 };
   const ridePose = (side, tuck = 0) => {
     const a = arms[side];
     a.shoulder.rotation.set(1.25 + tuck * 0.25, 0, side * 0.28);
@@ -916,8 +916,11 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     const wob = r.wobble ? Math.sin(state.t * 30) * 0.03 * r.wobble : 0;
     lean.rotation.z = -r.lean + wob;
     // suspension: the nose dives under braking and the tail squats under power, with a damped rebound
+    // back on the ground after a jump: the fork takes the hit
+    if (state.air > 0.1 && !(r.air > 0.02)) state.pitV -= Math.min(1.1, 0.35 + state.air * 0.5);
+    state.air = r.air || 0;
     if (dt > 0 && dt < 0.1) {
-      const want = Math.max(-0.04, Math.min(0.022, state.accel * 0.0026));
+      const want = state.air > 0.12 ? 0.05 : Math.max(-0.04, Math.min(0.022, state.accel * 0.0026));
       state.pitV += (90 * (want - state.pit) - 11 * state.pitV) * dt;
       state.pit += state.pitV * dt;
     }

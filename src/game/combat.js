@@ -1,5 +1,7 @@
 // Punches, weapons and crashes.
 export const CRASH_TIME = 2.8;
+export const SAFE_TIME = 2.2;        // s without being hit after getting back on
+const STEAL_CHANCE = 0.4;            // a thief's punch that lands
 // All weapons: reach (m sideways), damage range, cooldown (s), heavy = big swing sound/shake.
 export const WEAPONS = {
   none:    { name: 'Faust',          reach: 2.4, damage: [9, 14],  cooldown: 0.5,  heavy: false },
@@ -34,7 +36,7 @@ export function findTarget(attacker, side, riders, assist = isHuman(attacker)) {
   const dsMax = assist ? ASSIST.ds : 2.2, latMin = assist ? ASSIST.min : 0.5;
   let best = null, bestD = Infinity;
   for (const t of riders) {
-    if (t === attacker || t.state !== 'ride') continue;
+    if (t === attacker || t.state !== 'ride' || t.safeT > 0) continue;
     const ds = Math.abs(t.s - attacker.s);
     if (ds >= dsMax) continue;
     const lat = (t.x - attacker.x) * side;
@@ -70,7 +72,7 @@ export function resolvePunch(attacker, side, riders, rng = Math.random, opts = {
   target.hitFlash = 0.3;
   target.vx += side * 2.6;
   target.wobble = Math.min(1, target.wobble + 0.6);
-  let knockedOut = false, weaponTaken = null;
+  let knockedOut = false, weaponTaken = null, stolen = false, recovered = false;
   if (target.health <= 0) {
     knockedOut = true;
     crash(target, 'knockout', side);
@@ -83,16 +85,24 @@ export function resolvePunch(attacker, side, riders, rng = Math.random, opts = {
     weaponTaken = target.weapon;
     attacker.weapon = target.weapon;
     target.weapon = null;
+  } else if (target.weapon && !attacker.weapon && isHuman(attacker) && target.stolenFrom === attacker.id) {
+    // your own weapon in a thief's hand: any hit gets it back
+    recovered = true;
+  } else if (attacker.style === 'thief' && !attacker.hasStolen && !attacker.weapon && isHuman(target) && target.weapon && rng() < STEAL_CHANCE) {
+    stolen = attacker.hasStolen = true;   // once per race
+    attacker.stolenFrom = target.id;
   }
+  if (stolen || recovered) { weaponTaken = attacker.weapon = target.weapon; target.weapon = null; }
+  if (target.stolenFrom !== undefined && !target.weapon) target.stolenFrom = undefined;
   addNitro(attacker, knockedOut ? NITRO_GAIN.ko : NITRO_GAIN.hit);
-  return { target, damage, knockedOut, weaponTaken, weapon: attacker.weapon, side };
+  return { target, damage, knockedOut, weaponTaken, weapon: attacker.weapon, side, stolen, recovered };
 }
 
 export function findKickTarget(attacker, side, riders, assist = isHuman(attacker)) {
   const reach = KICK.reach + (assist ? 0.7 : 0), dsMax = assist ? 3.0 : 2.0;
   let best = null, bestD = Infinity;
   for (const t of riders) {
-    if (t === attacker || t.state !== 'ride') continue;
+    if (t === attacker || t.state !== 'ride' || t.safeT > 0) continue;
     const ds = Math.abs(t.s - attacker.s);
     if (ds >= dsMax) continue;
     const lat = (t.x - attacker.x) * side;
@@ -132,12 +142,13 @@ export function crash(r, cause, side = 0) {
   r.crashX = r.x;
   r.punchT = 0; r.punchSide = 0; r.punchWind = 0;
   r.kickT = 0; r.kickSide = 0; r.kickWind = 0;
-  r.boost = false;
+  r.boost = false; r.slide = 0; r.draft = 0; r.safeT = 0;
 }
 
 export function updateCrash(r, track, dt) {
   if (r.state !== 'crash') return false;
   r.crashT += dt;
+  r.air = Math.max(0, (r.air || 0) - 5 * dt); r.y = null;   // comes down if it happened in the air
   r.speed = Math.max(0, r.speed - 20 * dt);
   r.s += r.speed * dt;
   r.x += r.crashSide * Math.min(r.speed, 8) * 0.25 * dt;
@@ -150,6 +161,8 @@ export function updateCrash(r, track, dt) {
     r.x = Math.max(-(track.halfWidth - 1), Math.min(track.halfWidth - 1, r.x));
     r.bikeDamage = Math.min(100, r.bikeDamage + (r.crashCause === 'car' ? 18 : 12));
     r.health = Math.max(r.health, 70);
+    r.air = 0;
+    r.safeT = SAFE_TIME;
     return true;
   }
   return false;

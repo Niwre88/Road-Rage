@@ -51,18 +51,6 @@ describe('Race', () => {
     race.step(1 / 60, GAS);
     expect(race.result).toBe(first);
   });
-  it('crashing with police within 30 m gets the player busted', () => {
-    const race = mkRace({ level: 3, police: true });
-    skipCountdown(race);
-    const p = race.player;
-    p.s = 500; p.speed = 20;
-    const cop = race.spawnCop(p.s - 20);
-    cop.speed = 20;
-    crash(p, 'car');
-    race.step(1 / 60, IDLE);
-    expect(race.result?.busted).toBe(true);
-    expect(race.result.fine).toBeGreaterThan(0);
-  });
   it('a wrecked bike ends the race for the player', () => {
     const race = mkRace();
     skipCountdown(race);

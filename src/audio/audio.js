@@ -179,6 +179,11 @@ export function createAudio() {
     pickup: () => [660, 990, 1320].forEach((f, i) => tone({ freq: f, dur: 0.1, type: 'triangle', vol: 0.12, delay: i * 0.05, wet: 0.2 })),
     nitro: () => { noiseBurst({ dur: 0.8, freq: 600, type: 'bandpass', vol: 0.42, q: 0.8, sweep: 4 }); tone({ freq: 120, dur: 0.55, type: 'sawtooth', vol: 0.15, slide: 2.2 }); },
     roadblock: () => [880, 660, 880, 660].forEach((f, i) => tone({ freq: f, dur: 0.12, type: 'square', vol: 0.08, delay: i * 0.13 })),
+    // a car rushing past the helmet
+    nearMiss: () => { noiseBurst({ dur: 0.45, freq: 2600, type: 'bandpass', vol: 0.5, q: 0.9, sweep: 0.22 }); [880, 1175].forEach((f, i) => tone({ freq: f, dur: 0.09, type: 'triangle', vol: 0.11, delay: 0.12 + i * 0.06 })); },
+    land: () => { tone({ freq: 85, dur: 0.18, type: 'sine', vol: 0.6, slide: 0.5 }); noiseBurst({ dur: 0.14, freq: 900, vol: 0.35 }); },
+    ram: () => { tone({ freq: 95, dur: 0.22, type: 'triangle', vol: 0.5, slide: 0.5 }); noiseBurst({ dur: 0.18, freq: 1100, vol: 0.5 }); clang(420, 0.08, 0.2); },
+    arrest: () => [740, 988, 740].forEach((f, i) => tone({ freq: f, dur: 0.12, type: 'square', vol: 0.09, delay: i * 0.13 })),
     emote: () => tone({ freq: 1200, dur: 0.08, type: 'sine', vol: 0.12, slide: 1.4 }),
     cash: () => [1318, 1760].forEach((f, i) => tone({ freq: f, dur: 0.14, type: 'square', vol: 0.07, delay: i * 0.07, wet: 0.2 })),
     shiftUp: () => noiseBurst({ dur: 0.06, freq: 1800, type: 'bandpass', vol: 0.12, q: 2 }),
@@ -353,7 +358,7 @@ export function createAudio() {
       wind.g.gain.setTargetAtTime(Math.min(0.14, sp * sp * 0.14), t, 0.1);
       wind.f.frequency.setTargetAtTime(400 + p.speed * 18, t, 0.1);
       wind2.g.gain.setTargetAtTime(Math.min(0.05, Math.max(0, sp - 0.5) * 0.1), t, 0.2);
-      const skid = !crashed && !p.offroad && ((p.brake > 0.75 && p.speed > 14) || Math.abs(p.vx) > 4.5) ? 1 : 0;
+      const skid = crashed || p.offroad || p.air > 0.12 ? 0 : (p.brake > 0.75 && p.speed > 14) || Math.abs(p.vx) > 4.5 ? 1 : Math.min(1.4, p.slide * 1.6);
       squeal.g.gain.setTargetAtTime(skid * (rainOn ? 0.02 : 0.07), t, 0.05);
       squeal.f.frequency.setTargetAtTime(2300 + Math.sin(t * 23) * 300, t, 0.02);
       rumble.g.gain.setTargetAtTime(p.offroad && p.speed > 3 ? 0.25 * Math.min(1, p.speed / 25) : crashed && p.speed > 3 ? 0.18 : 0, t, 0.08);

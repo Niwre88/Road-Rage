@@ -91,7 +91,12 @@ const TIPS = [
   'Wer mitten im Schlag getroffen wird, kann seine Waffe verlieren – schnapp sie dir!',
   'Baseballschläger, Eisenrohr und Brecheisen treffen härter, brauchen aber länger.',
   'Leitplanken und Gegenverkehr kosten dich mehr als jeder Faustschlag.',
-  'Steht die Polizei neben dir, wenn du stürzt, wird es teuer.',
+  'Liegst du neben der Polizei am Boden? Sofort nach dem Aufsteigen Vollgas, dann entkommst du noch.',
+  'Vor engen Kurven zeigt ein Pfeil, wie schnell du sein darfst. Wer zu schnell ist, rutscht nach außen.',
+  'Dicht hinter anderen fährst du im Windschatten schneller. Dann ausscheren und überholen!',
+  'Knapp am Gegenverkehr vorbei gibt Nitro – aber nur, wenn du nicht triffst.',
+  'In der Luft kannst du weder lenken noch bremsen. Vor einer Kuppe also schon richtig stehen.',
+  'Tank und Grizzly rammen, Mara haut lieber ab, Kralle hat es auf deine Waffe abgesehen.',
   'Kaputte Maschine? Repariere sie in der Werkstatt, bevor es zu spät ist.',
   'Kamera wechseln mit C oder dem Kamera-Knopf – das Cockpit ist schneller als es aussieht.',
 ];
@@ -764,14 +769,28 @@ function handleEvents() {
         if (e.target === p && (e.knockedOut || Math.random() < 0.12)) taunt(e.attacker);
         if (e.attacker === p && e.kick && !e.knockedOut && e.target.state === 'crash') hud.message(`Abgedrängt! ${e.target.name}`, 'ko', 1.3);
         if (e.attacker === p && e.knockedOut) { hud.message(`K.O.! ${e.target.name}`, 'ko', 1.4); audio.sfx('knockout'); }
-        if (e.attacker === p && e.weaponTaken) setTimeout(() => hud.message(`${WEAPON_ICONS[e.weaponTaken] || ''} ${WEAPON_NAMES[e.weaponTaken]} erbeutet!`, 'loot', 1.6), e.knockedOut ? 700 : 0);
-        if (e.target === p && e.weaponTaken) hud.message(`${WEAPON_NAMES[e.weaponTaken]} verloren!`, 'bad', 1.4);
+        if (e.attacker === p && e.weaponTaken) setTimeout(() => hud.message(`${WEAPON_ICONS[e.weaponTaken] || ''} ${WEAPON_NAMES[e.weaponTaken]} ${e.recovered ? 'zurückgeholt' : 'erbeutet'}!`, 'loot', 1.6), e.knockedOut ? 700 : 0);
+        if (e.target === p && e.stolen) { hud.message(`${e.attacker.name} klaut deine Waffe!`, 'bad', 1.8); hud.bubble(e.attacker, 'Meins! 😏', 2); }
+        else if (e.target === p && e.weaponTaken) hud.message(`${WEAPON_NAMES[e.weaponTaken]} verloren!`, 'bad', 1.4);
         break;
       case 'crash':
         if (near(e.rider)) { audio.sfx('crash'); gfx.puff('crash', race, e.rider); }
         if (e.rider === p) { gfx.shake(1.2); if (!race.result) hud.message('STURZ!', 'bad', 1.4); input.buzz(160, 1); }
         break;
       case 'remount': if (!race.result) hud.message('Weiter geht’s!', '', 0.9); break;
+      case 'nearMiss':
+        if (e.rider === p) { audio.sfx('nearMiss'); input.buzz(25, 0.5); hud.message(e.oncoming ? 'Knapp! +⚡⚡' : 'Knapp! +⚡', 'loot', 0.9); }
+        break;
+      case 'land':
+        if (near(e.rider)) gfx.puff('land', race, e.rider);
+        if (e.rider === p) { audio.sfx('land'); gfx.shake(Math.min(0.9, 0.15 + e.impact * 0.05)); input.buzz(35, 0.6); }
+        break;
+      case 'ram':
+        if (near(e.target)) { audio.sfx('ram'); gfx.puff('spark', race, e.target); }
+        if (e.target === p) { gfx.shake(0.8); input.buzz(60, 0.9); hud.message(`${e.attacker.name} rammt dich!`, 'bad', 1.1); }
+        break;
+      case 'arrest': audio.sfx('arrest'); break;
+      case 'escaped': if (!race.result) hud.message('Entkommen!', 'go', 1.3); break;
       case 'horn': audio.sfx('horn'); break;
       case 'siren': audio.siren(e.on && mode === 'race'); break;
       case 'cop': hud.message('🚨 Polizei!', 'bad', 1.6); break;

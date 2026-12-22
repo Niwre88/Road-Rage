@@ -6,8 +6,8 @@ const RATE = 20;                 // recorded frames per second
 const WEAPON_IDS = Object.keys(WEAPONS);
 const STATES = ['ride', 'crash', 'finished'];
 // numeric rider fields, in this order (state, weapon and flags are encoded separately)
-const RF = ['s', 'x', 'yaw', 'lean', 'speed', 'vx', 'punchT', 'punchSide', 'kickT', 'kickSide', 'hitFlash', 'wobble', 'crashT', 'crashSpeed', 'crashSide', 'brake', 'health'];
-const LERP = new Set(['s', 'x', 'yaw', 'lean', 'speed', 'vx', 'punchT', 'kickT', 'hitFlash', 'wobble', 'crashT', 'brake', 'health']);
+const RF = ['s', 'x', 'yaw', 'lean', 'speed', 'vx', 'punchT', 'punchSide', 'kickT', 'kickSide', 'hitFlash', 'wobble', 'crashT', 'crashSpeed', 'crashSide', 'brake', 'health', 'air', 'safeT', 'slide'];
+const LERP = new Set(['s', 'x', 'yaw', 'lean', 'speed', 'vx', 'punchT', 'kickT', 'hitFlash', 'wobble', 'crashT', 'brake', 'health', 'air', 'safeT', 'slide']);
 const CF = ['s', 'x', 'speed', 'yaw'];
 
 export class Recorder {
