@@ -249,6 +249,17 @@ function materials() {
       barA: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(4, 4, 4) }),
       barB: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(0.25, 0.25, 0.25) }),
     };
+    // windows are the darkest, bluish vertex colour of the body: make them smooth glass that mirrors the sky
+    const glassify = (sh) => {
+      const isGlass = '(vColor.b > vColor.r * 2.0 && max(vColor.r, max(vColor.g, vColor.b)) < 0.03)';
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n if ${isGlass} roughnessFactor = 0.04;`)
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n if ${isGlass} { radiance *= 4.5; }`);
+    };
+    mats.paint.onBeforeCompile = glassify;
+    mats.paint.customProgramCacheKey = () => 'carpaint-glass';
+    mats.misc.onBeforeCompile = glassify;
+    mats.misc.customProgramCacheKey = () => 'carmisc-glass';
     for (const m of Object.values(mats)) m.userData.shared = true;
   }
   return mats;
