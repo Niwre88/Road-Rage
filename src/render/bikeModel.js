@@ -291,6 +291,31 @@ function nakedBar(alu, black) {
     ...[-1, 1].map((sx) => col(tube([sx * 0.31, 1.035, -0.48], [sx * 0.36, 1.19, -0.5], 0.007), black)),        // mirror stems
   ];
 }
+// Spinning-wheel blur: two discs either side of the spokes, a radial streak texture (bright hub, smeared
+// spokes, solid rim band). Their opacity follows the wheel speed, so the spokes dissolve the way a camera sees them.
+let blurDiscGeo = null, blurTex = null;
+function wheelBlurParts() {
+  if (!blurDiscGeo) {
+    const a = new THREE.CircleGeometry(WHEEL_R - 0.062, 28).rotateY(Math.PI / 2).translate(0.04, 0, 0);
+    const b = new THREE.CircleGeometry(WHEEL_R - 0.062, 28).rotateY(-Math.PI / 2).translate(-0.04, 0, 0);
+    blurDiscGeo = mergeGeometries([a, b]);
+    blurDiscGeo.userData.shared = true;
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(200,204,210,1)'); g.addColorStop(0.16, 'rgba(160,164,170,1)'); g.addColorStop(0.2, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.72, 'rgba(255,255,255,0.42)'); g.addColorStop(0.8, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,1)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+    // faint concentric streaks
+    for (let r = 14; r < 58; r += 3) { ctx.strokeStyle = `rgba(0,0,0,${0.04 + (r % 7) * 0.012})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(64, 64, r, 0, Math.PI * 2); ctx.stroke(); }
+    blurTex = new THREE.CanvasTexture(c);
+    blurTex.colorSpace = THREE.SRGBColorSpace;
+    blurTex.userData.shared = true;
+  }
+  return { geo: blurDiscGeo, tex: blurTex };
+}
+
 function rimGeometry(color) {
   const s = sharedGeometries('sport');
   if (!s.rims.has(color)) { const g = s.rim(color); g.userData.shared = true; s.rims.set(color, g); }
@@ -629,6 +654,12 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   const front = new THREE.Group(), rear = new THREE.Group();
   front.add(new THREE.Mesh(g.tyreF, M.tyre), new THREE.Mesh(rimGeometry(rimCol), M.rim));
   rear.add(new THREE.Mesh(g.tyreR, M.tyre), new THREE.Mesh(rimGeometry(rimCol), M.rim));
+  let blurMat = null;
+  if (quality !== 'low') {
+    const wb = wheelBlurParts();
+    blurMat = new THREE.MeshStandardMaterial({ map: wb.tex, color: rimCol, metalness: 0.4, roughness: 0.45, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+    for (const wg of [front, rear]) { const d = new THREE.Mesh(wb.geo, blurMat); d.renderOrder = 1; wg.add(d); }
+  }
   front.position.set(0, WHEEL_R, FRONT_Z);
   rear.position.set(0, WHEEL_R, REAR_Z);
   bike.add(front, rear);
@@ -861,6 +892,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     state.t += dt;
     state.wheelRot -= (r.speed * dt) / WHEEL_R;
     front.rotation.x = rear.rotation.x = state.wheelRot;
+    if (blurMat) { blurMat.opacity = Math.min(0.88, Math.max(0, (Math.abs(r.speed) - 3) / 14)); blurMat.visible = blurMat.opacity > 0.01; }
     root.rotation.order = 'YXZ';
     if (dt > 0) {
       state.accel = smooth(state.accel, (r.speed - state.prevSpeed) / dt, 6, dt);
@@ -1036,6 +1068,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     rg.body.dispose(); rg.hips.dispose(); rg.head.dispose(); rg.visor.dispose(); for (const s of [-1, 1]) for (const k of ['thigh', 'shin', 'foot']) rg.legs[s][k].dispose();
     for (const s of [-1, 1]) arms[s].shoulder.traverse((o) => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });
     paint.dispose();
+    if (blurMat) blurMat.dispose();
     flame.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
     if (copLights) copLights.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
   }
