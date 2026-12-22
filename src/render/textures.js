@@ -618,16 +618,20 @@ export function facadeTexture(renderer, lit = false, style = 0) {
 
 // Ground-floor shops: 24 m wide x 6 m tall per tile, four shopfronts with signs above the glass.
 // `lit` = emissive map (shop windows and signs glowing at night).
-const SHOP_SIGNS = [['CAFÉ', '#2d6a4f'], ['PIZZA', '#c0392b'], ['MARKT', '#1f5fa8'], ['BÄCKEREI', '#a0522d'], ['KIOSK', '#7d3c98'], ['MODE', '#222222'], ['BAR', '#b8860b'], ['APOTHEKE', '#1e8449'], ['BUCHLADEN', '#5d4037'], ['DÖNER', '#d35400']];
+const SHOP_SIGNS = [['CAFÉ', '#2d6a4f'], ['PIZZA', '#c0392b'], ['MARKT', '#1f5fa8'], ['BÄCKEREI', '#a0522d'], ['KIOSK', '#7d3c98'], ['MODE', '#222222'], ['BAR', '#b8860b'], ['APOTHEKE', '#1e8449'], ['BUCHLADEN', '#5d4037'], ['DÖNER', '#d35400'], ['FRISEUR', '#8e2c5a'], ['BLUMEN', '#3f7f3a'], ['OPTIKER', '#2c4f7c'], ['EISCAFÉ', '#d4a017']];
 export const SHOP_VARIANTS = 3;
 export function shopTexture(renderer, lit = false, variant = 0) {
   return cached('shops' + variant + (lit ? '-lit' : ''), () => {
     const W = 512, H = 128, shop = W / 4;
     const [c, ctx] = canvas(W, H);
     const rng = mulberry32(4242 + variant * 1013);
+    // the four shop names come from their own stream (same for the day and the lit night texture), no repeats
+    const nameRng = mulberry32(777);
+    const order = SHOP_SIGNS.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(nameRng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     ctx.fillStyle = lit ? '#000' : '#5a5650'; ctx.fillRect(0, 0, W, H);
     for (let k = 0; k < 4; k++) {
-      const x0 = k * shop, [name, colr] = SHOP_SIGNS[Math.floor(rng() * SHOP_SIGNS.length)];
+      const x0 = k * shop, [name, colr] = SHOP_SIGNS[order[(k + variant * 4) % order.length]];
       // sign band (top quarter), shop window, door
       const signY = 8, signH = 24, winY = 40, winH = 80;
       if (!lit) {
