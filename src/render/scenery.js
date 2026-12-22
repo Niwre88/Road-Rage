@@ -9,6 +9,83 @@ import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
 
+// Desert rock: a unit butte (radius ~1, height 1) — a scree skirt, then stepped cliff bands with ledges and
+// a flat cap, coloured in red/orange sandstone strata. Flat shaded so every facet reads as broken rock.
+const STRATA = [0xa8482a, 0xc46a3c, 0x93401f, 0xd38a52, 0xb65a32, 0x8a3a1e, 0xcf7d45];
+function butteGeometry(rng, mesa) {
+  const N = 22;
+  let base = Array.from({ length: N }, () => 0.7 + rng() * 0.45);
+  base = base.map((v, i) => (v * 2 + base[(i + 1) % N] + base[(i + N - 1) % N]) / 4);
+  const top = mesa ? 0.9 : 0.62;
+  // [height, radius scale, jitter]
+  const levels = [[-0.06, 1.75, 0.12], [0.06, 1.38, 0.1], [0.15, 1.08, 0.05], [0.17, 1.0, 0.03], [0.38, 0.98, 0.04], [0.41, 0.9, 0.02],
+    [0.44, 0.88, 0.03], [0.66, 0.86 - (1 - top) * 0.25, 0.04], [0.69, 0.78 - (1 - top) * 0.3, 0.02], [0.72, 0.76 - (1 - top) * 0.35, 0.03], [0.96, top * 0.82, 0.04], [1.0, top * 0.8, 0.02]];
+  const rings = levels.map(([y, r, j]) => base.map((b, i) => {
+    const a = (i / N) * Math.PI * 2, rr = b * r * (1 + (rng() - 0.5) * j * 2);
+    return [Math.cos(a) * rr, y + (rng() - 0.5) * 0.012, Math.sin(a) * rr];
+  }));
+  const pos = [], col = [], nrm = [];
+  const C = new THREE.Color();
+  const shade = (y, k) => {
+    if (y < 0.16) { C.setHex(0xc9946a).multiplyScalar(0.9 + rng() * 0.15); return C; }    // scree
+    const band = Math.floor(y * 16 + Math.sin(k * 0.7) * 0.6);
+    C.setHex(STRATA[((band % STRATA.length) + STRATA.length) % STRATA.length]).multiplyScalar(0.88 + rng() * 0.2);
+    return C;
+  };
+  // one normal per quad (from its diagonals): broken rock faces without a zigzag seam through every facet
+  const d1 = new THREE.Vector3(), d2 = new THREE.Vector3(), qn = new THREE.Vector3();
+  for (let l = 0; l < rings.length - 1; l++) {
+    const A = rings[l], B = rings[l + 1];
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      d1.set(B[j][0] - A[i][0], B[j][1] - A[i][1], B[j][2] - A[i][2]);
+      d2.set(B[i][0] - A[j][0], B[i][1] - A[j][1], B[i][2] - A[j][2]);
+      qn.crossVectors(d2, d1).normalize();
+      const c = shade((A[i][1] + B[j][1]) / 2, i);
+      for (const v of [A[i], B[i], B[j], A[i], B[j], A[j]]) { pos.push(...v); col.push(c.r, c.g, c.b); nrm.push(qn.x, qn.y, qn.z); }
+    }
+  }
+  const T = rings[rings.length - 1], cy = T.reduce((a, v) => a + v[1], 0) / N;
+  const ccap = [0, cy + 0.005, 0];
+  for (let i = 0; i < N; i++) { const j = (i + 1) % N; const c = C.setHex(0xb8693c); for (const v of [ccap, T[j], T[i]]) { pos.push(...v); col.push(c.r, c.g, c.b); nrm.push(0, 1, 0); } }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  return g;
+}
+function buildButtes(group, track, terrain, quality, rng, finishS) {
+  const protos = [butteGeometry(rng, true), butteGeometry(rng, false), butteGeometry(rng, true)];
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  const pts = [];
+  const tmp = {}, w = {};
+  for (let s = 0; s <= track.length; s += 15) { track.sample(s, tmp); pts.push(tmp.x, tmp.z); }
+  const roadDist = (x, z) => { let m = Infinity; for (let k = 0; k < pts.length; k += 2) { const dx = pts[k] - x, dz = pts[k + 1] - z; m = Math.min(m, dx * dx + dz * dz); } return Math.sqrt(m); };
+  const placed = [[], [], []];
+  const step = quality === 'low' ? 320 : 200;
+  for (let s = 60; s < track.length; s += step * (0.7 + rng() * 0.6)) {
+    const side = rng() < 0.5 ? -1 : 1;
+    const lat = side * (150 + rng() * 220);
+    const far = (Math.abs(lat) - 150) / 220;
+    const R = 22 + rng() * 30 + far * 25, H = 30 + rng() * 40 + far * 55;
+    track.toWorld(s, lat, w);
+    if (roadDist(w.x, w.z) < R * 1.75 + 45) continue;
+    if (placed.some((L) => L.some((p) => Math.hypot(p.x - w.x, p.z - w.z) < (p.R + R) * 1.5))) continue;
+    const y = terrain.height(s, lat) - 2;
+    const k = Math.floor(rng() * 3);
+    placed[k].push({ x: w.x, y, z: w.z, R, H, rot: rng() * Math.PI * 2 });
+  }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  placed.forEach((L, k) => {
+    if (!L.length) return;
+    const im = new THREE.InstancedMesh(protos[k], mat, L.length);
+    L.forEach((b, i) => { m4.compose(p.set(b.x, b.y, b.z), q.setFromAxisAngle(up, b.rot), sc.set(b.R, b.H, b.R)); im.setMatrixAt(i, m4); });
+    im.computeBoundingSphere();
+    im.receiveShadow = quality === 'high';
+    group.add(im);
+  });
+}
+
 // Square box truss from a to b (w wide): four chords plus zigzag braces on every face.
 function trussGeo(a, b, w) {
   const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
@@ -386,6 +463,8 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
     g.add(bm);
     group.add(g);
   };
+  // ---------- desert: red buttes and mesas standing in the plain ----------
+  if (theme.mesas) buildButtes(group, track, terrain, quality, rng, finishS);
   // ---------- city: rows of tall blocks (lit windows at night) ----------
   if (theme.city) buildCity(group, track, terrain, theme, renderer, quality, rng, finishS);
   // ---------- motorway: blue overhead destination signs ----------
