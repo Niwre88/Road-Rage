@@ -96,12 +96,13 @@ export function createMenus(root, device) {
   function garage(save, on) {
     const ti = tradeIn(save);
     const maxTop = Math.max(...BIKES.map((b) => b.topSpeed));
+    const shot = (b, own) => (on.thumb ? on.thumb(own && save.paint != null ? save.paint : b.color, b.accent) : '');
     const rows = BIKES.map((b) => {
       const own = b.id === save.bikeId;
       const cost = Math.max(0, b.price - ti);
       const stat = (label, v, max, txt) => `<div class="stat"><label>${label}</label><i style="--v:${Math.min(1, v / max)}"></i><span>${txt}</span></div>`;
       return `<div class="card bike-card ${own ? 'own' : ''}">
-        <div class="bike-art" style="--bc:${hex(b.color)};--ba:${hex(b.accent)}"><i class="w1"></i><i class="w2"></i><i class="body"></i><i class="tail"></i></div>
+        ${shot(b, own) ? `<div class="bike-art shot"><img alt="" src="${shot(b, own)}"></div>` : `<div class="bike-art" style="--bc:${hex(b.color)};--ba:${hex(b.accent)}"><i class="w1"></i><i class="w2"></i><i class="body"></i><i class="tail"></i></div>`}
         <div class="card-body">
           <b>${esc(b.name)}</b><small>${b.cls}</small>
           ${stat('Topspeed', b.topSpeed, maxTop, kmh(b.topSpeed) + ' km/h')}

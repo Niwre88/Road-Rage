@@ -455,8 +455,60 @@ export function createRenderer(canvas, device) {
     }
   }
 
+  // Studio shot of a bike for the garage cards, rendered once per livery with the game's own renderer and
+  // cached as an image (no rider, three-quarter front view, soft key + rim light on a dark backdrop).
+  const thumbs = new Map();
+  function bikeThumb(color, accent) {
+    const key = color + ':' + accent;
+    if (thumbs.has(key)) return thumbs.get(key);
+    const W = 420, H = 150;
+    const sc = new THREE.Scene();
+    const m = createBikeModel({ color, accent, riderColor: 0x222222, helmetColor: 0x222222, quality: 'high', number: 0 });
+    m.update({ speed: 0.5, lean: 0, wobble: 0, punchT: 0, punchSide: 0, state: 'ride', hitFlash: 0 }, 1 / 60, {});
+    m.rider.visible = false;
+    m.root.rotation.y = -1.95;
+    sc.add(m.root);
+    sc.add(new THREE.HemisphereLight(0xcfe0ff, 0x302820, 1.4));
+    const key1 = new THREE.DirectionalLight(0xfff2e0, 3.2); key1.position.set(3, 4, 3); sc.add(key1);
+    const rim = new THREE.DirectionalLight(0x9fc4ff, 2.4); rim.position.set(-3, 2, -4); sc.add(rim);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(1.5, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }));
+    floor.scale.set(1.1, 1, 0.5); floor.position.y = 0.002; sc.add(floor);
+    const cam = new THREE.PerspectiveCamera(22, W / H, 0.1, 50);
+    cam.position.set(0, 1.0, 4.7); cam.lookAt(0, 0.66, 0);
+    const rt = new THREE.WebGLRenderTarget(W * 2, H * 2, { samples: 4, type: THREE.UnsignedByteType });
+    const prevT = renderer.getRenderTarget(), prevC = renderer.getClearColor(new THREE.Color()), prevA = renderer.getClearAlpha();
+    let url = '';
+    try {
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.render(sc, cam);
+      const px = new Uint8Array(W * 2 * H * 2 * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, W * 2, H * 2, px);
+      const cv = document.createElement('canvas'); cv.width = W * 2; cv.height = H * 2;
+      const ctx = cv.getContext('2d'), img = ctx.createImageData(W * 2, H * 2);
+      // render targets get neither tone mapping nor the sRGB transfer: apply a soft shoulder + sRGB curve here
+      const lut = new Uint8Array(256);
+      for (let i = 0; i < 256; i++) { const v = i / 255, t = v * 1.15 / (1 + v * 0.35); lut[i] = Math.round(255 * Math.min(1, t <= 0.0031308 ? t * 12.92 : 1.055 * Math.pow(t, 1 / 2.4) - 0.055)); }
+      for (let y = 0; y < H * 2; y++) {
+        const src = (H * 2 - 1 - y) * W * 8, dst = y * W * 8;   // flip rows
+        for (let i = 0; i < W * 8; i += 4) {
+          const al = px[src + i + 3];
+          img.data[dst + i] = lut[px[src + i]]; img.data[dst + i + 1] = lut[px[src + i + 1]]; img.data[dst + i + 2] = lut[px[src + i + 2]]; img.data[dst + i + 3] = al;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      url = cv.toDataURL('image/png');
+    } catch { url = ''; }
+    renderer.setRenderTarget(prevT);
+    renderer.setClearColor(prevC, prevA);
+    rt.dispose(); m.dispose(); floor.geometry.dispose(); floor.material.dispose();
+    thumbs.set(key, url);
+    return url;
+  }
+
   return {
-    renderer, camera, setRace, sync, render, resize, quality,
+    renderer, camera, setRace, sync, render, resize, quality, bikeThumb,
     get scene() { return scene; },
     get perf() { return { frameAvg, resScale }; },
     set onLightning(fn) { onLightning = fn; },

@@ -582,6 +582,7 @@ function showTracks() {
 }
 function showGarage() {
   menus.garage(save, {
+    thumb: (color, accent) => (gfx.bikeThumb ? gfx.bikeThumb(color, accent) : ''),
     back: () => { click(); showTitle(); },
     buy: (id) => { const r = buyBike(save, id); if (r.ok) { persist(); audio.sfx('cash'); } showGarage(); },
     tune: (part) => { const r = buyTune(save, part); if (r.ok) { persist(); audio.sfx('cash'); } showGarage(); },

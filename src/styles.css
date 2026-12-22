@@ -103,6 +103,8 @@ button.card:hover, button.card:focus-visible { transform: translateY(-3px); bord
 .bike-card.own { border-color: var(--y); box-shadow: 0 0 0 1px var(--y) inset; }
 .bike-art { height: 84px; position: relative; background: linear-gradient(180deg, #2a2f3a, #171a21); }
 .bike-art i { position: absolute; display: block; }
+.bike-art.shot { height: 104px; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 70%, #3a4150, #171a21 75%); }
+.bike-art.shot img { height: 100%; width: auto; max-width: 100%; object-fit: contain; }
 .bike-art .w1, .bike-art .w2 { width: 38px; height: 38px; border-radius: 50%; border: 7px solid #0b0b0d; background: #8a8f98; bottom: 10px; }
 .bike-art .w1 { left: calc(50% - 64px); } .bike-art .w2 { left: calc(50% + 26px); }
 .bike-art .body { left: calc(50% - 58px); width: 110px; height: 32px; bottom: 30px; background: var(--bc); border-radius: 40% 60% 30% 70% / 60% 70% 30% 40%; box-shadow: inset 0 -8px 0 rgba(0,0,0,.2); }
