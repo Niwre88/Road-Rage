@@ -118,7 +118,7 @@ const ellipsoid = (rx, ry, rz, x, y, z, ws = 16, hs = 12) => T(new THREE.SphereG
 const sharedByKind = {};
 function sharedGeometries(kind = 'sport') {
   if (sharedByKind[kind]) return sharedByKind[kind];
-  const naked = kind === 'naked';
+  const naked = kind === 'naked', superb = kind === 'super';
   // fairing + tank + tail as one loft (painted with the livery). Sport-bike silhouette: a sharp nose,
   // deep side panels in front of the engine, cut away behind them so engine and frame show,
   // a raised tank and a thin upswept tail. Higher superellipse exponents give crisper edges.
@@ -219,6 +219,13 @@ function sharedGeometries(kind = 'sport') {
       : col(rbox(0.2, 0.04, 0.32, 0.02, 0, 0.64, -0.72), 0x15161a),                                                 // front mudguard
     col(rbox(0.13, 0.05, 0.28, 0.02, 0, 0.73, 0.82), 0x15161a),                                                   // hugger
     col(rbox(0.11, 0.07, 0.008, 0.003, 0, 0.84, 0.938), 0xf2f2f2),                                                // number plate
+    // superbike aero: carbon winglets on both sides of the fairing nose
+    ...(superb ? [-1, 1].flatMap((sx) => [0, 1].map((k) => {
+      const g = new RoundedBoxGeometry(0.14, 0.012, 0.11, 1, 0.005);
+      g.rotateZ(sx * (0.16 + k * 0.08)).rotateY(sx * 0.12);
+      return col(T(g, sx * (0.27 + k * 0.005), 0.83 + k * 0.055, -0.74 + k * 0.03), 0x1a1c20);
+    })) : []),
+    ...(superb ? [-1, 1].map((sx) => col(rbox(0.012, 0.075, 0.13, 0.004, sx * 0.335, 0.86, -0.72), 0x1a1c20)) : []),   // end plates
     naked ? col(rbox(0.13, 0.07, 0.05, 0.015, 0, 1.03, -0.62), 0x1b1b1b) : col(T(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 14).rotateX(Math.PI / 2), 0, 0.98, -0.62), 0x1b1b1b), // dash
   ]);
   // lights sit on the fairing surface: find how far forward the nose reaches at (x, y)

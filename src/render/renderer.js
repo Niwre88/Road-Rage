@@ -187,7 +187,7 @@ export function createRenderer(canvas, device) {
   }
   function makeBikeModel(r) {
     const helmet = r.isPlayer ? 0xffd23f : new THREE.Color(r.color).offsetHSL(0.08, 0, 0.12).getHex();
-    return createBikeModel({ color: r.isPlayer && r.paint != null ? r.paint : r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1, kind: r.isCop ? 'sport' : (r.bike && r.bike.cls === 'Einsteiger') || (!r.isPlayer && !r.human && r.id % 3 === 1) ? 'naked' : 'sport' });
+    return createBikeModel({ color: r.isPlayer && r.paint != null ? r.paint : r.isPlayer || r.isCop ? r.bike.color : new THREE.Color(r.color).offsetHSL(0, 0, -0.05).getHex(), accent: r.isPlayer ? r.bike.accent : 0xf2f2f2, riderColor: r.isCop ? 0x1d3c8f : r.color, helmetColor: r.isCop ? 0xf4f4f4 : helmet, quality, isCop: !!r.isCop, number: (r.id % 99) || 1, kind: r.isCop ? 'sport' : (r.bike && r.bike.cls === 'Einsteiger') || (!r.isPlayer && !r.human && r.id % 3 === 1) ? 'naked' : r.bike && r.bike.cls === 'Superbike' ? 'super' : 'sport' });
   }
 
   const w = {}, smp = {};
