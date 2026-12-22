@@ -776,9 +776,17 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
       lean.rotation.z *= 1 - e;
       lean.rotation.y *= 1 - e;
       lean.position.y *= 1 - e;
+      // walking: upright upper body, head level, arms swinging against the legs; back into the
+      // riding crouch only in the last moment as he swings onto the bike
+      const walkW = 1 - ease((k - 0.62) / 0.38);
+      chest.rotation.set(0.85 * walkW, 0, 0);
+      head.rotation.set(-0.68 * walkW, 0, 0);
       for (const s of [-1, 1]) {
         ridePose(s);
         const ph = Math.sin(k * Math.PI * 6 + s * 1.6);
+        const a = arms[s];
+        a.shoulder.rotation.set(1.25 + (0.05 + ph * 0.35 - 1.25) * walkW, 0, s * (0.28 - 0.18 * walkW));
+        a.elbow.rotation.set(-1.0 + 0.7 * walkW, 0, 0);
         legs[s].rotation.set(-ph * 0.45 * (1 - e), 0, 0);
         knees[s].rotation.set(-Math.max(0, -Math.cos(k * Math.PI * 6 + s * 1.6)) * 0.8 * (1 - e), 0, 0);
         ankles[s].rotation.set(0, 0, 0);
