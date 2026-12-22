@@ -9,6 +9,31 @@ import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
 
+// Square box truss from a to b (w wide): four chords plus zigzag braces on every face.
+function trussGeo(a, b, w) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+  const dir = B.clone().sub(A), len = dir.length(); dir.normalize();
+  const u = new THREE.Vector3().crossVectors(dir, Math.abs(dir.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0)).normalize();
+  const v = new THREE.Vector3().crossVectors(dir, u).normalize();
+  const up = new THREE.Vector3(0, 1, 0);
+  const tube = (p, q, r) => {
+    const d = q.clone().sub(p), L = d.length();
+    return new THREE.CylinderGeometry(r, r, L, 6, 1, true).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.normalize())).translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+  };
+  const h = w / 2, corners = [[h, h], [-h, h], [-h, -h], [h, -h]];
+  const at = (t, c) => A.clone().addScaledVector(dir, t).addScaledVector(u, c[0]).addScaledVector(v, c[1]);
+  const out = corners.map((c) => tube(at(0, c), at(len, c), 0.035));
+  const n = Math.max(1, Math.round(len / w));
+  for (let f = 0; f < 4; f++) {
+    const c0 = corners[f], c1 = corners[(f + 1) % 4];
+    for (let k = 0; k < n; k++) {
+      const t0 = (k / n) * len, t1 = ((k + 1) / n) * len;
+      out.push(k % 2 ? tube(at(t0, c0), at(t1, c1), 0.016) : tube(at(t0, c1), at(t1, c0), 0.016));
+    }
+  }
+  return out;
+}
+
 function paint(geo, color) {
   const g = geo.index ? geo.toNonIndexed() : geo;
   const c = new THREE.Color(color);
@@ -344,13 +369,18 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
     g.position.set(c.x, tmp.y, c.z);
     g.rotation.y = -tmp.heading;
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x30343c, metalness: 0.6, roughness: 0.4 });
+    // aluminium event truss: square towers on ballast feet and a box truss across, the banner hung below it
+    const span = hw + 1.2;
+    const tr = [];
     for (const side of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), pillarMat);
-      p.position.set(side * (hw + 1.2), 3.5, 0);
-      p.castShadow = true;
-      g.add(p);
+      tr.push(...trussGeo([side * span, 0.25, 0], [side * span, 7.6, 0], 0.5));
+      tr.push(new THREE.BoxGeometry(1.1, 0.25, 1.1).translate(side * span, 0.125, 0));               // ballast foot
     }
-    const bm = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 3, 1.6, 0.4), [pillarMat, pillarMat, pillarMat, pillarMat, new THREE.MeshBasicMaterial({ map: bannerTexture(renderer, text, color) }), new THREE.MeshBasicMaterial({ map: bannerTexture(renderer, text, color) })]);
+    tr.push(...trussGeo([-span - 0.25, 7.85, 0], [span + 0.25, 7.85, 0], 0.5));
+    const truss = new THREE.Mesh(mergeGeometries(tr), new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.85, roughness: 0.32 }));
+    truss.castShadow = true;
+    g.add(truss);
+    const bm = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 1.2, 1.6, 0.12), [pillarMat, pillarMat, pillarMat, pillarMat, new THREE.MeshBasicMaterial({ map: bannerTexture(renderer, text, color) }), new THREE.MeshBasicMaterial({ map: bannerTexture(renderer, text, color) })]);
     bm.position.set(0, 6.6, 0);
     bm.castShadow = true;
     g.add(bm);
