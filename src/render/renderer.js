@@ -149,7 +149,7 @@ export function createRenderer(canvas, device) {
       ns.add(fx.snow.mesh);
     }
     if (theme.night) {
-      fx.lamps = createStreetLamps(race.track, race.finishS, quality, seed, terrain);
+      fx.lamps = createStreetLamps(race.track, race.finishS, quality, seed, terrain, !!theme.city);
       ns.add(fx.lamps.group);
       // the followed rider's headlight
       fx.spot = new THREE.SpotLight(0xfff1dc, 260, 110, 0.42, 0.55, 1.25);

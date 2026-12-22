@@ -202,7 +202,7 @@ export function createSplashes(track, quality) {
 // ---------- street lamps (night) ----------
 // Tall lamp posts along the road with a warm head, a glow sprite and a light pool on the asphalt.
 // A handful of real point lights follow the lamps closest to the camera so riders get lit as they pass.
-export function createStreetLamps(track, finishS, quality, seed = 1, terrain = null) {
+export function createStreetLamps(track, finishS, quality, seed = 1, terrain = null, city = false) {
   const group = new THREE.Group();
   const rng = mulberry32(seed ^ 0x1a3b);
   const hw = track.halfWidth;
@@ -211,9 +211,9 @@ export function createStreetLamps(track, finishS, quality, seed = 1, terrain = n
   let side = 1;
   while (s < finishS + 200) {
     // denser near the start/finish and in "village" stretches, sparse elsewhere
-    const village = Math.sin(s / 900 + seed) > 0.2;
+    const village = city || Math.sin(s / 900 + seed) > 0.2;
     lamps.push({ s, side, x: side * (hw + 0.9) });
-    s += village ? 34 + rng() * 8 : 62 + rng() * 26;
+    s += city ? 15 + rng() * 3 : village ? 34 + rng() * 8 : 62 + rng() * 26;
     side = village ? -side : (rng() < 0.75 ? side : -side);
   }
   const w = {}, smp = {};
