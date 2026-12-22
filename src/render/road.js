@@ -337,6 +337,7 @@ function terrainMaterial(grass, dirt, rock, quality, theme = {}) {
     sh.uniforms.fieldCols = { value: FIELD_COLS.map((c) => new THREE.Color(c)) };
     sh.uniforms.cropAmt = { value: theme.crops || 0 };
     sh.uniforms.macroAmt = { value: macro };
+    sh.uniforms.wetAmt = { value: theme.wet ? 1 : 0 };
     sh.uniforms.farCol = { value: new THREE.Color(theme.far || 0x607050) };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;\nvarying vec3 vWP;')
@@ -349,6 +350,7 @@ function terrainMaterial(grass, dirt, rock, quality, theme = {}) {
         uniform float cropAmt;
         uniform float macroAmt;
         uniform vec3 farCol;
+        uniform float wetAmt;
         varying vec4 vSplat;
         varying vec3 vWP;
         float tHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -390,7 +392,10 @@ function terrainMaterial(grass, dirt, rock, quality, theme = {}) {
         vec3 rockC = texture2D(rockMap, vMapUv * 0.6).rgb;
         vec3 groundC = mix(grassC, dirtC, clamp(vSplat.y, 0.0, 1.0));
         groundC = mix(groundC, rockC, clamp(vSplat.x, 0.0, 1.0));
-        diffuseColor.rgb *= groundC;`)
+        diffuseColor.rgb *= groundC;
+        // soaked ground: darker, a little less saturated
+        float wl = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(wl), diffuseColor.rgb, 0.85) * 0.7, wetAmt);`)
       .replace('#include <color_fragment>', '');
   };
   m.customProgramCacheKey = () => 'terrain-splat2|' + macro + '|' + (theme.crops || 0);

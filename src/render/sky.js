@@ -109,6 +109,18 @@ export function createSky(theme, quality) {
             float fade = smoothstep(0.0, 0.22, d.y);
             col = mix(col, mix(haze, cloudCol, fade * 0.85 + 0.15), c * fade * 0.95);
           }
+          // overcast (rain, storm): the closed cloud deck gets structure — dark rolling bellies, brighter gaps
+          // and fast low scud — instead of a flat grey sheet
+          float over = smoothstep(0.85, 1.12, cloudAmount);
+          if (over > 0.0) {
+            vec2 ou = uv * 0.55 + vec2(time * 0.012, time * 0.004);
+            float b = fbm(ou + vec2(fbm(ou * 0.7 + 4.0), fbm(ou * 0.7 + 8.0)) * 1.3);
+            float scud = fbm(uv * 2.6 + vec2(time * 0.05, 2.0));
+            float shade = mix(0.55, 1.18, smoothstep(0.25, 0.8, b));
+            shade *= mix(1.0, 0.82, smoothstep(0.5, 0.75, scud));
+            float fade2 = smoothstep(0.0, 0.3, d.y);
+            col = mix(col, col * shade, over * fade2);
+          }
         }
         col += vec3(0.75, 0.8, 1.0) * flash * (0.35 + 0.65 * smoothstep(-0.05, 0.4, d.y));
         gl_FragColor = vec4(col, 1.0);
