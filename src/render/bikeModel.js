@@ -391,20 +391,23 @@ function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c) {
     { z: 0.44, w: 0.21, top: 0.095, bot: 0.115, n: 3.0 },
     { z: 0.5, w: 0.17, top: 0.075, bot: 0.085, n: 2.6 },
     { z: 0.54, w: 0.09, top: 0.05, bot: 0.05, n: 2.2 },
-  ], { segments: 24, steps: 4 });
+  ], { segments: 48, steps: 9 });
   const tA = new THREE.Vector3(0, 1.0, 0.25), tB = new THREE.Vector3(0, 1.33, -0.17);
   // loft +z (hips → shoulders) onto the hip→shoulder direction; the loft's "bot" side ends up as the back
   torso.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), tB.clone().sub(tA).normalize()));
   torso.translate(tA.x, tA.y, tA.z);
   // side panels white, a darker kidney belt at the waist, a thin accent stripe down the spine
+  // soft blends instead of hard per-vertex thresholds, so panel edges stay smooth instead of jagged
+  const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const cJ = new THREE.Color(jacket), cW = new THREE.Color(white), cMix = new THREE.Color();
   const torsoC = colorBy(torso, (x, y, z) => {
-    if (y < 1.09 && z > 0.12) return dark.getHex();
-    if (Math.abs(x) > 0.13 && y < 1.28) return white;
-    if (Math.abs(x) < 0.022 && y > 1.12 && z > -0.2) return white;
-    return jacket;
+    const side = ss(0.115, 0.15, Math.abs(x)) * ss(1.3, 1.24, y);
+    const spine = ss(0.03, 0.015, Math.abs(x)) * ss(1.1, 1.14, y) * ss(-0.22, -0.18, z);
+    cMix.copy(cJ).lerp(cW, Math.max(side, spine));
+    return cMix.lerp(dark, ss(1.11, 1.08, y) * ss(0.1, 0.14, z)).getHex();
   });
   // aero hump: long and low, it blends into the back instead of sitting on it
-  const hump = colorBy(ellipsoid(0.105, 0.062, 0.19, 0, 1.335, 0.0, 20, 12), (x) => (Math.abs(x) < 0.022 ? white : isCop ? 0x1d3c8f : jacket));
+  const hump = colorBy(ellipsoid(0.095, 0.05, 0.2, 0, 1.3, -0.04, 20, 12), (x) => (Math.abs(x) < 0.022 ? white : isCop ? 0x1d3c8f : jacket));
   // joints (rider-local, origin = ground under the bike centre)
   const H = HIP, N = NECK;
   const legs = {};
@@ -427,7 +430,7 @@ function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c) {
       foot: limb([0, -0.015, 0.075], [0, -0.05, -0.165], PROF.boot, (t, out, up) => (up > 0.6 ? sole : t > 0.72 ? 0x161618 : bootC), { side: sx }),
     };
   }
-  const hips = col(ellipsoid(0.17, 0.13, 0.16, 0, 1.02, 0.25), leg).translate(-H[0], -H[1], -H[2]);
+  const hips = col(ellipsoid(0.158, 0.112, 0.15, 0, 1.02, 0.25, 24, 14), leg).translate(-H[0], -H[1], -H[2]);
   const body = mergeGeometries([
     torsoC, hump,
     col(capsule([0, 1.33, -0.24], [0, 1.4, -0.31], 0.055), dark.getHex()),         // neck
@@ -453,7 +456,7 @@ function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c) {
   const visor = new THREE.SphereGeometry(1, 24, 10, Math.PI * 1.5 - 0.95, 1.9, 1.2, 0.62).scale(0.153, 0.157, 0.183).translate(0, 1.475, -0.345).translate(-N[0], -N[1], -N[2]);
   const armInner = new THREE.Color(jacket).multiplyScalar(0.55).getHex();
   const upper = mergeGeometries([
-    col(ellipsoid(0.088, 0.082, 0.088, 0, 0.0, 0), white),                                         // shoulder armour
+    colorBy(ellipsoid(0.074, 0.07, 0.078, 0, 0.005, 0, 20, 14), (x, y) => (y > 0.052 ? white : jacket)),   // shoulder cup (sewn into the suit)
     limb([0, 0, 0], [0, -0.29, 0], PROF.upper, suit(jacket, white, armInner)),
     col(ellipsoid(0.056, 0.036, 0.056, 0, -0.29, 0.016), white),                                  // elbow puck
   ]);
@@ -515,7 +518,7 @@ function sharedMaterials(quality) {
     lights: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2.2, 2.2, 2.2) }),
     weapon: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }),
     // leather: a soft sheen at grazing angles on high quality
-    rider: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.0, clearcoat: 0.35, clearcoatRoughness: 0.35, normalMap: leatherNormal(), normalScale: new THREE.Vector2(0.35, 0.35) })
+    rider: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.0, clearcoat: 0.35, clearcoatRoughness: 0.35, normalMap: leatherNormal(), normalScale: new THREE.Vector2(0.22, 0.22) })
       : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.08 }),
     helmet: hi ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.08 })
       : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.15 }),
