@@ -348,47 +348,80 @@ function coverageMips(c, threshold) {
 }
 
 // House walls: plaster with windows and a door; repeat 2 across the front.
-export function wallTexture(renderer) {
-  return cached('wall', () => {
-    const S = 256;
-    const n = fbmField(S, 8, 4, 71);
-    const [c, ctx] = dataCanvas(S, S, (d) => {
-      for (let i = 0; i < S * S; i++) { const v = 228 + (n[i] - 0.5) * 30; d[i * 4] = v; d[i * 4 + 1] = v * 0.97; d[i * 4 + 2] = v * 0.92; d[i * 4 + 3] = 255; }
+// House walls, 512 x 192 px at 32 px/m: front (x 0..256 = 8 m, with the door), side (x 256..448 = 6 m,
+// windows only) and a plain plaster patch for the gables (x 448..512). Bottom 16 px are below ground.
+// variant 0 = plaster with shutters, 1 = half-timbered (dark beams on the upper floor).
+// `lit` = matching emissive map for the night (all windows warm, lamp over the door).
+const HOUSE_WIN = {
+  front: [[28, 102, 46, 42], [182, 102, 46, 42], [28, 23, 46, 38], [105, 23, 46, 38], [182, 23, 46, 38]],
+  side: [[288, 102, 46, 42], [370, 102, 46, 42], [288, 23, 46, 38], [370, 23, 46, 38]],
+  door: [110, 109, 36, 67],
+};
+export function houseWallTexture(renderer, variant = 0, lit = false) {
+  return cached('housewall' + variant + (lit ? '-lit' : ''), () => {
+    const W = 512, H = 192;
+    const wins = [...HOUSE_WIN.front, ...HOUSE_WIN.side];
+    const [d0, dx, dy, dw] = [0, ...HOUSE_WIN.door];
+    if (lit) {
+      const [c, ctx] = canvas(W, H);
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      wins.forEach(([x, y, w, h], k) => {
+        const g = ctx.createRadialGradient(x + w / 2, y + h * 0.6, 3, x + w / 2, y + h / 2, w * 0.8);
+        g.addColorStop(0, k % 3 ? '#ffe2a0' : '#fff0c8'); g.addColorStop(1, k % 2 ? '#c8701e' : '#d08a3a');
+        ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = 'rgba(120,40,10,0.55)'; ctx.fillRect(x, y, w * 0.2, h); ctx.fillRect(x + w * 0.8, y, w * 0.2, h);
+        ctx.fillStyle = '#000'; ctx.fillRect(x + w / 2 - 1.5, y, 3, h); ctx.fillRect(x, y + h * 0.4, w, 3);
+      });
+      const lamp = ctx.createRadialGradient(dx + dw / 2, dy - 8, 1, dx + dw / 2, dy - 8, 22);
+      lamp.addColorStop(0, '#fff4d0'); lamp.addColorStop(0.3, 'rgba(255,200,120,0.6)'); lamp.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = lamp; ctx.fillRect(dx - 10, dy - 30, dw + 20, 44);
+      return finish(c, renderer);
+    }
+    const n = fbmField(256, 8, 4, 71 + variant);
+    const [c, ctx] = dataCanvas(W, H, (d) => {
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x, v = 228 + (n[(y % 256) * 256 + (x % 256)] - 0.5) * 30;
+        d[i * 4] = v; d[i * 4 + 1] = v * 0.97; d[i * 4 + 2] = v * 0.92; d[i * 4 + 3] = 255;
+      }
     });
-    const win = (x, y, w, h) => {
-      ctx.fillStyle = '#e9e4da'; ctx.fillRect(x - 5, y - 5, w + 10, h + 12);
+    // plinth (stone base) and a darker drip line under the eaves
+    ctx.fillStyle = 'rgba(90,85,78,0.55)'; ctx.fillRect(0, 160, 448, 32);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(0, 0, 448, 6);
+    if (variant === 1) {
+      // half-timbering: posts, rails and braces in dark oak on the upper floor, a sill beam between floors
+      ctx.fillStyle = '#4a3020';
+      ctx.fillRect(0, 84, 448, 7); ctx.fillRect(0, 0, 448, 5);
+      for (const x of [0, 18, 82, 97, 159, 174, 238, 256, 278, 340, 362, 424, 441]) ctx.fillRect(x, 0, 7, 88);
+      ctx.fillRect(0, 64, 448, 5);
+      ctx.lineWidth = 6; ctx.strokeStyle = '#4a3020';
+      for (const [x0, x1] of [[22, 80], [100, 156], [178, 236], [282, 338], [366, 422]]) { ctx.beginPath(); ctx.moveTo(x0, 84); ctx.lineTo(x0 + (x1 - x0) * 0.5, 64); ctx.lineTo(x1, 84); ctx.stroke(); }
+    }
+    for (const [x, y, w, h] of wins) {
+      ctx.fillStyle = '#ece7dc'; ctx.fillRect(x - 4, y - 4, w + 8, h + 8);
       const g = ctx.createLinearGradient(x, y, x + w, y + h);
-      g.addColorStop(0, '#5a6e82'); g.addColorStop(0.5, '#1f2a36'); g.addColorStop(1, '#3a4a5c');
+      g.addColorStop(0, '#6a7e92'); g.addColorStop(0.5, '#1f2a36'); g.addColorStop(1, '#3a4a5c');
       ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = '#f4f1ea'; ctx.fillRect(x + w / 2 - 2, y, 4, h); ctx.fillRect(x, y + h * 0.4, w, 4);
-      ctx.fillStyle = '#4a5a3a'; ctx.fillRect(x - 16, y - 2, 12, h + 4); ctx.fillRect(x + w + 4, y - 2, 12, h + 4);
-    };
-    win(30, 60, 50, 66); win(170, 60, 50, 66);
-    ctx.fillStyle = '#5a3a24'; ctx.fillRect(104, 150, 46, 106);
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 238, S, 18);
-    return finish(c, renderer);
-  });
-}
-
-// Emissive map for the house walls at night: the two windows glow warm (same layout as wallTexture),
-// with curtains and a window cross; a lamp over the door.
-export function wallLitTexture(renderer) {
-  return cached('wall-lit', () => {
-    const S = 256;
-    const [c, ctx] = canvas(S, S);
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
-    const win = (x, y, w, h, tone) => {
-      const g = ctx.createRadialGradient(x + w / 2, y + h * 0.6, 4, x + w / 2, y + h / 2, w * 0.8);
-      g.addColorStop(0, tone[0]); g.addColorStop(1, tone[1]);
-      ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = 'rgba(120,40,10,0.55)'; ctx.fillRect(x, y, w * 0.22, h); ctx.fillRect(x + w * 0.78, y, w * 0.22, h);   // curtains
-      ctx.fillStyle = '#000'; ctx.fillRect(x + w / 2 - 2, y, 4, h); ctx.fillRect(x, y + h * 0.4, w, 4);
-    };
-    win(30, 60, 50, 66, ['#ffe2a0', '#c8701e']);
-    win(170, 60, 50, 66, ['#fff0c8', '#d08a3a']);
-    const lamp = ctx.createRadialGradient(127, 138, 1, 127, 138, 26);
-    lamp.addColorStop(0, '#fff4d0'); lamp.addColorStop(0.3, 'rgba(255,200,120,0.6)'); lamp.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = lamp; ctx.fillRect(96, 110, 62, 60);
+      ctx.fillStyle = '#f4f1ea'; ctx.fillRect(x + w / 2 - 1.5, y, 3, h); ctx.fillRect(x, y + h * 0.4, w, 3);
+      ctx.fillStyle = 'rgba(230,225,215,1)'; ctx.fillRect(x - 6, y + h + 3, w + 12, 4);                 // sill
+      if (variant === 0) {
+        // shutters with slats
+        for (const sx of [x - 17, x + w + 5]) {
+          ctx.fillStyle = '#3f5a3a'; ctx.fillRect(sx, y - 2, 12, h + 4);
+          ctx.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 0; k < h; k += 5) ctx.fillRect(sx + 1, y + k, 10, 1.5);
+        }
+      }
+      if ((x * 7 + y) % 3 === 0) { ctx.fillStyle = 'rgba(240,235,225,0.75)'; ctx.fillRect(x + 2, y + 2, w * 0.3, h - 4); }   // net curtain
+    }
+    // front door with a little canopy and a step
+    ctx.fillStyle = '#e8e2d6'; ctx.fillRect(dx - 5, dy - 5, dw + 10, 72);
+    const dg = ctx.createLinearGradient(dx, 0, dx + dw, 0); dg.addColorStop(0, '#5a3a24'); dg.addColorStop(1, '#3e2716');
+    ctx.fillStyle = dg; ctx.fillRect(dx, dy, dw, 67);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(dx + 5, dy + 6, dw - 10, 24); ctx.fillRect(dx + 5, dy + 36, dw - 10, 24);
+    ctx.fillStyle = '#8fb0c8'; ctx.fillRect(dx + 10, dy + 9, dw - 20, 14);
+    ctx.fillStyle = '#d4b060'; ctx.fillRect(dx + dw - 8, dy + 36, 3, 5);
+    ctx.fillStyle = '#6e6a64'; ctx.fillRect(dx - 8, 174, dw + 16, 5);
+    ctx.fillStyle = '#5a5650'; ctx.fillRect(dx - 10, dy - 10, dw + 20, 5);
+    void d0;
     return finish(c, renderer);
   });
 }

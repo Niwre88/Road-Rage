@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange, pick } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { VERGE } from './road.js';
-import { signTexture, bannerTexture, wallTexture, wallLitTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture } from './textures.js';
+import { signTexture, bannerTexture, houseWallTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture } from './textures.js';
 import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
@@ -35,14 +35,44 @@ function jitter(geo, amt, seed) {
   return geo;
 }
 
+// Two-storey house, 8 m wide, 6 m deep, walls from -0.5 to 5.5 m, a 37° gable roof with overhang.
+// Wall uvs follow houseWallTexture's layout (front with the door, sides with windows, gables plain).
 function houseGeometries() {
-  const body = new THREE.BoxGeometry(8, 4.5, 6); body.translate(0, 2.25, 0);
-  const roofShape = new THREE.Shape(); roofShape.moveTo(-4.6, 0); roofShape.lineTo(0, 3); roofShape.lineTo(4.6, 0); roofShape.lineTo(-4.6, 0);
-  const roof = new THREE.ExtrudeGeometry(roofShape, { depth: 6.8, bevelEnabled: false }); roof.translate(0, 4.5, -3.4);
-  const chimney = new THREE.BoxGeometry(0.7, 2, 0.7); chimney.translate(2, 6.6, 1);
-  const uv = roof.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 3, uv.getY(i) / 3);
-  return { body, roof: mergeGeometries([roof.index ? roof.toNonIndexed() : roof, chimney.toNonIndexed()]) };
+  const W = 8, D = 6, H = 6, y0 = -0.5, TW = 512 / 32, TH = 192 / 32;   // texture: 16 m x 6 m
+  const body = new THREE.BoxGeometry(W, H, D).translate(0, y0 + H / 2, 0);
+  const uv = body.attributes.uv;
+  // faces +x, -x (sides), +y, -y, +z, -z (front/back)
+  for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) {
+    const i = f * 4 + v, u0 = uv.getX(i), v0 = uv.getY(i);
+    if (f < 2) uv.setXY(i, (8 + u0 * 6) / TW, v0);
+    else if (f < 4) uv.setXY(i, 15 / TW, 0.5);
+    else uv.setXY(i, (u0 * 8) / TW, v0);
+  }
+  // gables: plain plaster triangles front and back
+  const rise = 3, top = y0 + H;
+  const gable = new THREE.BufferGeometry();
+  const gp = [], gu = [];
+  for (const z of [D / 2, -D / 2]) {
+    const tri = z > 0 ? [[-W / 2, top], [W / 2, top], [0, top + rise]] : [[W / 2, top], [-W / 2, top], [0, top + rise]];
+    for (const [x, y] of tri) { gp.push(x, y, z); gu.push((14.5 + x / W) / TW, 0.5 + (y - top) / (TH * 3)); }
+  }
+  gable.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
+  gable.setAttribute('uv', new THREE.Float32BufferAttribute(gu, 2));
+  gable.computeVertexNormals();
+  const bodyAll = mergeGeometries([body.toNonIndexed(), gable]);
+  // roof: two slabs with eaves overhang, a ridge cap and a chimney (roof material, uv in metres / 3)
+  const ang = Math.atan2(rise, W / 2), slope = Math.hypot(rise, W / 2) + 0.55;
+  const slab = (sx) => {
+    const g = new THREE.BoxGeometry(slope, 0.16, D + 0.8);
+    const u2 = g.attributes.uv;
+    for (let k = 0; k < u2.count; k++) u2.setXY(k, u2.getX(k) * slope / 3, u2.getY(k) * (D + 0.8) / 3);
+    g.translate(-sx * slope / 2, 0, 0).rotateZ(sx * ang).translate(0, top + rise + 0.1, 0);
+    return g.toNonIndexed();
+  };
+  const ridge = new THREE.CylinderGeometry(0.16, 0.16, D + 0.8, 8).rotateX(Math.PI / 2).translate(0, top + rise + 0.12, 0).toNonIndexed();
+  const chimney = new THREE.BoxGeometry(0.7, 2.2, 0.7).translate(2, top + 2.4, 1).toNonIndexed();
+  const cap = new THREE.BoxGeometry(0.9, 0.12, 0.9).translate(2, top + 3.55, 1).toNonIndexed();
+  return { body: bodyAll, roof: mergeGeometries([slab(1), slab(-1), ridge, chimney, cap]) };
 }
 
 export function buildScenery(track, theme, terrain, roadside, renderer, quality, finishS = track.length) {
@@ -116,9 +146,9 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   // ---------- houses ----------
   if (theme.houses > 0) {
     const { body, roof } = houseGeometries();
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture(renderer), roughness: 0.9 });
-    // at night most houses have their lights on (a separate mesh, so some stay dark)
-    const litMat = theme.night ? new THREE.MeshStandardMaterial({ map: wallTexture(renderer), roughness: 0.9, emissiveMap: wallLitTexture(renderer), emissive: 0xffffff, emissiveIntensity: 1.4 }) : null;
+    // wall materials per variant (plaster / half-timbered), dark and lit (at night most houses have lights on)
+    const wallMats = [0, 1].map((v) => new THREE.MeshStandardMaterial({ map: houseWallTexture(renderer, v), roughness: 0.9 }));
+    const litMats = theme.night ? [0, 1].map((v) => new THREE.MeshStandardMaterial({ map: houseWallTexture(renderer, v), roughness: 0.9, emissiveMap: houseWallTexture(renderer, 0, true), emissive: 0xffffff, emissiveIntensity: 1.4 })) : null;
     const roofMat = new THREE.MeshStandardMaterial({ map: roofTexture(renderer), roughness: 0.8, flatShading: true });
     const items = [];
     for (let s = 120; s < track.length - 100; s += randRange(rng, 90, 260)) {
@@ -133,27 +163,30 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
       }
     }
     if (items.length) {
-      items.forEach((it) => { it.lit = !!litMat && rng() < 0.75; });
-      const nLit = items.filter((it) => it.lit).length;
-      const bodies = new THREE.InstancedMesh(body, wallMat, Math.max(1, items.length - nLit));
-      const litBodies = nLit ? new THREE.InstancedMesh(body, litMat, nLit) : null;
+      items.forEach((it) => { it.lit = !!litMats && rng() < 0.75; it.variant = rng() < 0.35 ? 1 : 0; });
       const roofs = new THREE.InstancedMesh(roof, roofMat, items.length);
-      let kd = 0, kl = 0;
-      const wallCols = [0xf2e8d5, 0xe8d8b8, 0xf5f5f0, 0xd9c7a7, 0xc9d6df];
+      const wallCols = [0xf2e8d5, 0xe8d8b8, 0xf5f5f0, 0xd9c7a7, 0xc9d6df, 0xf0d8c8];
       const roofCols = [0xa33a2a, 0x7a3a2a, 0x4a4a52, 0x8a4a2a];
+      const groups = new Map();
       items.forEach((it, k) => {
         track.toWorld(it.s, it.lat, w);
         track.sample(it.s, tmp);
         const y = terrain.height(it.s, it.lat);
         e.set(0, -tmp.heading + (it.side > 0 ? Math.PI / 2 : -Math.PI / 2), 0); q.setFromEuler(e);
-        sc.set(randRange(rng, 0.8, 1.2), randRange(rng, 0.9, 1.2), randRange(rng, 0.8, 1.1)); pos.set(w.x, y - 0.5, w.z);
-        m4.compose(pos, q, sc);
-        const target = it.lit ? litBodies : bodies, j = it.lit ? kl++ : kd++;
-        target.setMatrixAt(j, m4); roofs.setMatrixAt(k, m4);
-        target.setColorAt(j, col.set(pick(rng, wallCols))); roofs.setColorAt(k, col.set(pick(rng, roofCols)));
+        sc.set(randRange(rng, 0.85, 1.15), randRange(rng, 0.92, 1.1), randRange(rng, 0.85, 1.1)); pos.set(w.x, y, w.z);
+        const m = new THREE.Matrix4().compose(pos, q, sc);
+        roofs.setMatrixAt(k, m); roofs.setColorAt(k, col.set(pick(rng, roofCols)));
+        const key = it.variant + (it.lit ? 'l' : 'd');
+        if (!groups.has(key)) groups.set(key, { mat: (it.lit ? litMats : wallMats)[it.variant], list: [] });
+        groups.get(key).list.push({ m, c: it.variant ? pick(rng, [0xf5f2ea, 0xf0e8d8]) : pick(rng, wallCols) });
       });
-      bodies.count = kd;
-      for (const m of [bodies, litBodies, roofs]) {
+      const meshes = [roofs];
+      for (const { mat, list } of groups.values()) {
+        const im = new THREE.InstancedMesh(body, mat, list.length);
+        list.forEach((g, j) => { im.setMatrixAt(j, g.m); im.setColorAt(j, col.set(g.c)); });
+        meshes.push(im);
+      }
+      for (const m of meshes) {
         if (!m) continue;
         m.computeBoundingSphere();
         m.castShadow = shadows; m.receiveShadow = true;
