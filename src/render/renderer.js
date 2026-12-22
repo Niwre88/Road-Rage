@@ -509,7 +509,7 @@ function createPickups(scene, race) {
   const canMat = new THREE.MeshStandardMaterial({ color: 0x1e6fff, roughness: 0.25, metalness: 0.6, emissive: 0x0a3a9a, emissiveIntensity: 0.8 });
   const capMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.3, metalness: 0.9 });
   const ringGeo = new THREE.RingGeometry(0.42, 0.62, 32).rotateX(-Math.PI / 2);
-  const ringMat = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.2), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const ringMat = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.15), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });   // kept under the bloom threshold: no fuzzy blobs from afar
   const ringW = ringMat(0xffb020), ringN = ringMat(0x30a0ff);
   const w = {}, smp = {};
   const items = race.pickups.map((pk) => {

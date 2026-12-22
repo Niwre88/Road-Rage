@@ -631,7 +631,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   const flameDir = new THREE.Vector3(0.05, 0.52, 0.85).normalize();
   const flameQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), flameDir);
   const flame = new THREE.Group();
-  for (const [rad, len, c] of [[0.065, 0.62, [0.35, 0.65, 3.2]], [0.035, 0.38, [2.6, 2.8, 3.4]]]) {
+  for (const [rad, len, c] of [[0.065, 0.62, [0.3, 0.55, 1.7]], [0.035, 0.38, [1.5, 1.6, 1.9]]]) {
     const m = new THREE.Mesh(new THREE.ConeGeometry(rad, len, 12, 1, true).translate(0, len / 2, 0),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
     flame.add(m);

@@ -308,8 +308,9 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
   let water = null, wt = 0;
   if (terrain.water) {
     const wn = waterNormalTexture(renderer);
-    const wm = new THREE.MeshStandardMaterial({ color: terrain.water.color, roughness: 0.06, metalness: 0.0, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35) });
+    const wm = new THREE.MeshStandardMaterial({ color: new THREE.Color(terrain.water.color).multiplyScalar(0.55), roughness: 0.12, metalness: 0.0, normalMap: wn, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 0.25 });
     wn.repeat.set(160, 160);
+    waterShader(wm, theme);
     water = new THREE.Mesh(new THREE.CircleGeometry(3200, 64), wm);
     water.rotation.x = -Math.PI / 2;
     water.position.y = terrain.water.level;
@@ -323,7 +324,50 @@ export function buildRoad(track, theme, terrain, renderer, quality) {
     wt += dt;
     const nm = water.material.normalMap;
     nm.offset.set((cam.x / 6400) * 160 + wt * 0.01, (-cam.z / 6400) * 160 + wt * 0.006);
+    water.material.userData.uT.value = wt;
   } };
+}
+
+// Sea surface: three normal layers at different scales drifting in different directions (no visible
+// tiling), a Fresnel blend toward the sky colour of the reflected direction (dark water looking down from
+// the cliffs, bright toward the horizon) and a sharp sun glitter path.
+function waterShader(m, theme) {
+  const uT = { value: 0 };
+  m.userData.uT = uT;
+  const sd = new THREE.Vector3(...(theme.sun ? theme.sun.dir : [0.3, 0.7, -0.6])).normalize();
+  const glint = theme.night ? 0.25 : theme.wet || theme.fogDense ? 0.15 : 1;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = uT;
+    sh.uniforms.uSkyTop = { value: new THREE.Color(theme.skyTop) };
+    sh.uniforms.uHorizon = { value: new THREE.Color(theme.skyHorizon) };
+    sh.uniforms.uSunDir = { value: sd };
+    sh.uniforms.uSunCol = { value: new THREE.Color(theme.sun ? theme.sun.color : 0xffffff).multiplyScalar(glint) };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uT;\nuniform vec3 uSkyTop, uHorizon, uSunDir, uSunCol;')
+      .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', `
+        vec3 nA = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+        vec3 nB = texture2D( normalMap, vNormalMapUv * 0.31 + vec2( uT * 0.0031, -uT * 0.0047 ) ).xyz * 2.0 - 1.0;
+        vec3 nC = texture2D( normalMap, vNormalMapUv * 2.7 + vec2( -uT * 0.019, uT * 0.011 ) ).xyz * 2.0 - 1.0;
+        // calmer far away: the fine layer fades with distance, which also hides aliasing
+        float wFar = smoothstep( 60.0, 600.0, length( vViewPosition ) );
+        vec3 mapN = vec3( nA.xy * 0.8 + nB.xy * 1.2 + nC.xy * 0.6 * ( 1.0 - wFar ), 1.0 );
+        mapN.xy *= 1.0 - wFar * 0.3;`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        {
+          vec3 V = normalize( vViewPosition );
+          float fr = 0.03 + 0.6 * pow( 1.0 - saturate( dot( normal, V ) ), 4.0 );
+          vec3 refl = reflect( -V, normal );
+          vec3 rw = ( vec4( refl, 0.0 ) * viewMatrix ).xyz;
+          vec3 skyC = mix( uHorizon, uSkyTop, 0.45 + 0.55 * pow( saturate( rw.y ), 0.5 ) );
+          gl_FragColor.rgb = mix( gl_FragColor.rgb, skyC, fr );
+          vec3 sunV = normalize( ( viewMatrix * vec4( uSunDir, 0.0 ) ).xyz );
+          float g = pow( saturate( dot( refl, sunV ) ), 900.0 ) * 9.0 + pow( saturate( dot( refl, sunV ) ), 60.0 ) * 0.35;
+          gl_FragColor.rgb += uSunCol * g;
+        }`)
+      // the open sea keeps a little more of its colour through the haze than the land does
+      .replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replace('fogColor, fogFactor )', 'fogColor, fogFactor * 0.75 )'));
+  };
+  m.customProgramCacheKey = () => 'sea';
 }
 
 // Ground shader: grass at two scales (anti-tiling) blended with dirt and rock by a per-vertex splat
