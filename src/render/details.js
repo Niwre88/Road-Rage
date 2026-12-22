@@ -73,31 +73,57 @@ export function createSkidMarks(track, quality, wet = false) {
 // ---------- spectators ----------
 // Low-poly people in small crowds at the start, the finish and in a few spots along the road. They bounce and
 // wave (vertex shader, per-instance phase); clusters far from the camera are hidden.
-function personGeometry() {
-  // shirt part (instance colour) with arms marked for the wave animation
-  const torso = new THREE.CylinderGeometry(0.17, 0.15, 0.62, 8).translate(0, 1.18, 0);
-  const arm = (side) => {
-    const g = new THREE.CylinderGeometry(0.05, 0.045, 0.6, 6).translate(0, -0.3, 0).rotateZ(side * 2.6).translate(side * 0.2, 1.45, 0);
-    const a = new Float32Array(g.attributes.position.count).fill(side);
-    g.setAttribute('arm', new THREE.BufferAttribute(a, 1));
-    return g;
-  };
-  const zero = (g) => { g.setAttribute('arm', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1)); return g; };
-  const shirt = mergeGeometries([zero(torso), arm(-1), arm(1)].map((g) => g.toNonIndexed()));
-  // skin + trousers with vertex colours
-  const paint = (g, c) => {
-    const col = new THREE.Color(c);
-    const arr = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < arr.length; i += 3) { arr[i] = col.r; arr[i + 1] = col.g; arr[i + 2] = col.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    return g.toNonIndexed();
-  };
-  const head = paint(new THREE.SphereGeometry(0.12, 10, 8).translate(0, 1.62, 0), 0xd9a47e);
-  const hair = paint(new THREE.SphereGeometry(0.125, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.45).translate(0, 1.64, 0.01), 0x3a2a1e);
-  const legs = [-1, 1].map((sd) => paint(new THREE.CylinderGeometry(0.07, 0.06, 0.88, 6).translate(sd * 0.08, 0.44, 0), 0x2a3550));
-  const rest = mergeGeometries([head, hair, ...legs]);
-  for (const g of [shirt, rest]) g.computeVertexNormals();
-  return { shirt, rest };
+// Tapered segment from a to b (cylinder + a ball at the far end), optional marker attribute for the arms.
+function seg(a, b, r0, r1, radial = 8) {
+  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
+  const len = va.distanceTo(vb);
+  const g = new THREE.CylinderGeometry(r1, r0, len, radial, 1, true).translate(0, len / 2, 0);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize()));
+  g.translate(va.x, va.y, va.z);
+  const ball = new THREE.SphereGeometry(r1, radial, 5).translate(vb.x, vb.y, vb.z);
+  return mergeGeometries([g.toNonIndexed(), ball.toNonIndexed()]);
+}
+const mark = (g, v) => { g.setAttribute('arm', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(v), 1)); return g; };
+const paintV = (g, c) => {
+  const col = new THREE.Color(c), n = g.attributes.position.count, arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.toArray(arr, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g.index ? g.toNonIndexed() : g;
+};
+// A person ~1.75 m: shirt part (instance colour) and the rest (skin, hair, trousers, shoes; vertex colours).
+// cheer = arms up (waving), otherwise arms down and clapping. arm attribute: ±1 waving arm, ±2 clapping arm.
+function personGeometry(cheer) {
+  // torso: a lathe (hips → waist → chest → shoulders), flattened front to back
+  const prof = [[0.0, 0.9], [0.155, 0.9], [0.165, 0.98], [0.145, 1.08], [0.17, 1.24], [0.195, 1.38], [0.17, 1.45], [0.07, 1.5], [0.0, 1.5]].map(([r, y]) => new THREE.Vector2(r, y));
+  const torso = new THREE.LatheGeometry(prof, 12).scale(1, 1, 0.62).toNonIndexed();
+  const shirtParts = [mark(torso, 0)];
+  const skinParts = [];
+  for (const sd of [-1, 1]) {
+    const sh = [sd * 0.2, 1.4, 0];
+    let el, wr;
+    if (cheer) { el = [sd * 0.36, 1.66, 0.02]; wr = [sd * 0.42, 1.94, 0.04]; }
+    else { el = [sd * 0.24, 1.13, 0.06]; wr = [sd * 0.1, 1.04, 0.24]; }
+    const v = cheer ? sd : sd * 2;
+    shirtParts.push(mark(seg(sh, el, 0.058, 0.05), v));                   // sleeve / upper arm
+    skinParts.push(mark(paintV(seg(el, wr, 0.045, 0.038), 0xd9a47e), v));  // forearm
+    skinParts.push(mark(paintV(new THREE.SphereGeometry(0.045, 8, 6).scale(0.8, 1.2, 0.6).translate(wr[0] * 1.03, wr[1] + (cheer ? 0.05 : 0), wr[2] + (cheer ? 0 : 0.03)), 0xd9a47e), v));   // hand
+  }
+  const shirt = mergeGeometries(shirtParts);
+  const rest = [];
+  // head on a neck: skin, hair cap, a nose for some shape
+  rest.push(mark(paintV(seg([0, 1.47, 0], [0, 1.56, 0.01], 0.055, 0.05), 0xd9a47e), 0));
+  rest.push(mark(paintV(new THREE.SphereGeometry(0.105, 12, 10).scale(0.9, 1.12, 1.0).translate(0, 1.66, 0.01), 0xd9a47e), 0));
+  rest.push(mark(paintV(new THREE.SphereGeometry(0.11, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(0.92, 1.1, 1.05).translate(0, 1.68, -0.005), 0x3a2a1e), 0));
+  rest.push(mark(paintV(new THREE.ConeGeometry(0.018, 0.04, 5).rotateX(Math.PI / 2).translate(0, 1.65, 0.11), 0xc8906c), 0));
+  // legs: trousers (hip → knee → ankle) and shoes
+  for (const sd of [-1, 1]) {
+    rest.push(mark(paintV(seg([sd * 0.085, 0.95, 0], [sd * 0.09, 0.5, 0.01], 0.075, 0.058), 0x2a3550), 0));
+    rest.push(mark(paintV(seg([sd * 0.09, 0.5, 0.01], [sd * 0.095, 0.08, 0], 0.056, 0.045), 0x2a3550), 0));
+    rest.push(mark(paintV(new THREE.BoxGeometry(0.1, 0.08, 0.26).translate(sd * 0.095, 0.04, 0.05), 0x1c1c1e), 0));
+  }
+  const restG = mergeGeometries([...rest, ...skinParts]);
+  for (const g of [shirt, restG]) { g.deleteAttribute('uv'); g.computeVertexNormals(); }
+  return { shirt, rest: restG };
 }
 
 const crowdUniforms = { uT: { value: 0 } };
@@ -108,18 +134,21 @@ function crowdMaterial(kind) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float uT;
-        ${kind === 'shirt' ? 'attribute float arm;' : ''}`)
+        attribute float arm;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float ph = float(gl_InstanceID) * 1.731;
         float hype = 0.5 + 0.5 * sin(uT * 0.7 + ph * 0.3);
-        ${kind === 'shirt' ? `
-        if (abs(arm) > 0.5) {
-          // wave: rotate the arm about the shoulder
-          vec2 sh = vec2(arm * 0.2, 1.45);
-          float a = arm * (sin(uT * 9.0 + ph) * 0.55 - 0.2) * hype;
+        if (abs(arm) > 1.5) {
+          // clapping: forearms swing in and out a little in front of the chest
+          float sd = sign(arm);
+          transformed.x -= sd * (0.5 + 0.5 * sin(uT * 11.0 + ph)) * 0.06 * hype * smoothstep(1.3, 1.0, transformed.y);
+        } else if (abs(arm) > 0.5) {
+          // wave: rotate the raised arm about the shoulder
+          vec2 sh = vec2(arm * 0.2, 1.4);
+          float a = arm * (sin(uT * 9.0 + ph) * 0.45 - 0.1) * hype;
           vec2 d = transformed.xy - sh;
           transformed.xy = sh + vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
-        }` : ''}
+        }
         transformed.y += max(0.0, sin(uT * 7.0 + ph)) * 0.16 * hype;`);
   };
   m.customProgramCacheKey = () => 'crowd-' + kind;
@@ -128,7 +157,7 @@ function crowdMaterial(kind) {
 
 export function createSpectators(track, terrain, finishS, quality, seed = 1, night = false) {
   const group = new THREE.Group();
-  const { shirt, rest } = personGeometry();
+  const kinds = [personGeometry(true), personGeometry(false)];
   const shirtMat = crowdMaterial('shirt'), restMat = crowdMaterial('rest');
   const rng = mulberry32(seed ^ 0x5bec);
   const hw = track.halfWidth;
@@ -153,9 +182,13 @@ export function createSpectators(track, terrain, finishS, quality, seed = 1, nig
       }
     }
     if (!items.length) continue;
-    const a = new THREE.InstancedMesh(shirt, shirtMat, items.length);
-    const b = new THREE.InstancedMesh(rest, restMat, items.length);
-    items.forEach((it, k) => {
+    for (const it of items) it.kind = rng() < 0.55 ? 0 : 1;
+    for (let kk = 0; kk < 2; kk++) {
+    const list = items.filter((it) => it.kind === kk);
+    if (!list.length) continue;
+    const a = new THREE.InstancedMesh(kinds[kk].shirt, shirtMat, list.length);
+    const b = new THREE.InstancedMesh(kinds[kk].rest, restMat, list.length);
+    list.forEach((it, k) => {
       track.toWorld(it.s, it.lat, w);
       track.sample(it.s, smp);
       p.set(w.x, terrain.height(it.s, it.lat) - 0.03, w.z);
@@ -167,13 +200,15 @@ export function createSpectators(track, terrain, finishS, quality, seed = 1, nig
       m4.compose(p, q, sc);
       a.setMatrixAt(k, m4); b.setMatrixAt(k, m4);
       a.setColorAt(k, c.set(shirts[Math.floor(rng() * shirts.length)]).multiplyScalar(night ? 0.6 : 1));
-      b.setColorAt(k, c.setScalar(0.85 + rng() * 0.3));
+      // skin tone / trouser shade variety
+      const tone = rng();
+      b.setColorAt(k, tone < 0.2 ? c.setRGB(0.62, 0.5, 0.42) : tone < 0.35 ? c.setRGB(0.8, 0.72, 0.66) : c.setScalar(0.85 + rng() * 0.3));
     });
     for (const im of [a, b]) { im.computeBoundingSphere(); im.castShadow = quality === 'high'; im.userData.s = (s0 + s1) / 2; }
     group.add(a, b);
     parts.push(a, b);
+    }
   }
-  shirt.userData.shared = rest.userData.shared = false;
   return {
     group,
     update(dt, focusS) {
