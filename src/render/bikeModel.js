@@ -259,6 +259,27 @@ function rimGeometry(color) {
 
 // ---------- livery texture (uv: u around the loft starting at the right side going over the top, v front→back) ----------
 const liveryCache = new Map();
+const BIB_GEO = new THREE.PlaneGeometry(0.17, 0.125);
+BIB_GEO.userData.shared = true;
+const bibCache = new Map();
+function bibMaterial(number) {
+  if (bibCache.has(number)) return bibCache.get(number);
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 96;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f4f4f0';
+  ctx.beginPath(); ctx.roundRect(4, 4, 120, 88, 14); ctx.fill();
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#141414'; ctx.font = 'bold 66px Inter, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(String(number), 64, 52);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.5, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  m.userData.shared = true;
+  bibCache.set(number, m);
+  return m;
+}
 function liveryTexture(color, accent, number, isCop) {
   const key = [color, accent, number, isCop].join('|');
   if (liveryCache.has(key)) return liveryCache.get(key);
@@ -607,6 +628,13 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   const chest = new THREE.Group();
   pelvis.add(chest);
   chest.add(new THREE.Mesh(rg.body, M.rider));
+  // race number bib on the lower back, below the aero hump
+  if (!isCop && number && quality !== 'low') {
+    const bib = new THREE.Mesh(BIB_GEO, bibMaterial(number));
+    bib.position.set(0, 0.222, -0.064);
+    bib.rotation.x = -0.904;
+    chest.add(bib);
+  }
   const head = new THREE.Group();
   head.position.set(NECK[0] - HIP[0], NECK[1] - HIP[1], NECK[2] - HIP[2]);
   head.add(new THREE.Mesh(rg.head, M.helmet), new THREE.Mesh(rg.visor, M.visor));
