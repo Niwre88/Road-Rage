@@ -430,7 +430,7 @@ const HIP = [0, 1.0, 0.25], NECK = [0, 1.36, -0.27], SHOULDER = [0.2, 1.3, -0.18
 const LEG = { thigh: 0.46, shin: 0.45 }, ARM = { upper: 0.3, fore: 0.32 };
 const WRIST_COCK = 1.5;
 const GRIP = [0.3, 0.945, -0.445], PEG = [0.19, 0.585, 0.255];
-function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c) {
+function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c, design = 0) {
   const jc = new THREE.Color(jacket);
   const dark = jc.clone().multiplyScalar(0.35);
   // contrast panels: white on coloured leathers, the bike's colour on a white suit
@@ -493,12 +493,23 @@ function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c) {
   const hc = new THREE.Color(helmet);
   const accentC = isCop ? 0x1d3c8f : new THREE.Color(jacket).getHex();
   // full-face shell: longer than wide, chin bar forward, a swoosh in the suit colour
-  const shell = colorBy(ellipsoid(0.148, 0.152, 0.178, 0, 1.475, -0.345, 28, 20), (x, y, z) => {
+  const shell = colorBy(ellipsoid(0.148, 0.152, 0.178, 0, 1.475, -0.345, 44, 30), (x, y, z) => {
     const fz = z + 0.345, fy = y - 1.475;
     if (fz < -0.07 && fy > -0.075 && fy < 0.07 && Math.abs(x) < 0.13) return 0x0b0c10;   // gasket behind the visor
-    if (Math.abs(fy - 0.02 - fz * 0.35) < 0.025 && fz > -0.05) return accentC;           // side swoosh
-    if (Math.abs(x) < 0.028 && fy > 0.02) return accentC;                                  // centre stripe
     if (fy < -0.11) return 0x15161a;                                                         // neck roll
+    if (isCop || design === 0) {
+      if (Math.abs(fy - 0.02 - fz * 0.35) < 0.025 && fz > -0.05) return accentC;         // side swoosh
+      if (Math.abs(x) < 0.028 && fy > 0.02) return accentC;                                // centre stripe
+    } else if (design === 1) {
+      if (Math.abs(Math.abs(x) - 0.045) < 0.016 && fy > -0.02) return accentC;             // twin racing stripes
+      if (Math.abs(Math.abs(x) - 0.045) < 0.026 && fy > -0.02) return 0xf2f2f2;           // with white edges
+    } else if (design === 2) {
+      if (fy + fz * 0.6 > 0.035) return accentC;                                           // two-tone: crown in the suit colour
+      if (fy + fz * 0.6 > 0.015) return 0xf2f2f2;
+    } else {
+      const a = Math.atan2(x, fz) * 6, r = fy;                                             // flames licking back from the visor
+      if (r > -0.02 && Math.sin(a + r * 40) > 0.55 && fz > -0.02) return accentC;
+    }
     return hc.getHex();
   });
   const head = mergeGeometries([
@@ -641,7 +652,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   // rider rig: rider (ground origin) > pelvis (hip pivot) > legs, chest > head, shoulders > elbows > hands
-  const rg = riderGeometries(riderColor, helmetColor, isCop, color);
+  const rg = riderGeometries(riderColor, helmetColor, isCop, color, number % 4);
   const rider = new THREE.Group();
   const pelvis = new THREE.Group();
   pelvis.position.set(...HIP);
