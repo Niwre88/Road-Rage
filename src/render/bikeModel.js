@@ -652,7 +652,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
 
   root.traverse((o) => { if (o.isMesh && o !== blob && o.material !== M.lights) o.castShadow = true; });
 
-  const state = { wheelRot: 0, t: 0, prevSpeed: 0, accel: 0, headYaw: 0, hang: 0, crash: null, footDown: 1 };
+  const state = { wheelRot: 0, t: 0, prevSpeed: 0, accel: 0, headYaw: 0, hang: 0, crash: null, footDown: 1, sprZ: 0, sprV: 0, sprX: 0, sprXV: 0 };
   const ridePose = (side, tuck = 0) => {
     const a = arms[side];
     a.shoulder.rotation.set(1.25 + tuck * 0.25, 0, side * 0.28);
@@ -812,6 +812,16 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     state.footDown = smooth(state.footDown, r.speed < 1.5 ? 1 : 0, r.speed < 1.5 ? 3 : 6, dt);
     const fd = state.footDown;
     let chestX = -tuck * 0.2 + braking * 0.16 + fd * 0.12, chestY = 0, chestZ = -hang * 0.11 + fd * 0.04;
+    // body mass: the upper body lags behind quick changes of lean and speed and settles with a little overshoot
+    if (dt > 0 && dt < 0.1) {
+      state.sprV += (70 * (hang - state.sprZ) - 10 * state.sprV) * dt;
+      state.sprZ += state.sprV * dt;
+      const ax = Math.max(-1, Math.min(1, state.accel / 12));
+      state.sprXV += (55 * (ax - state.sprX) - 9 * state.sprXV) * dt;
+      state.sprX += state.sprXV * dt;
+    }
+    chestZ += (hang - state.sprZ) * 0.35;     // lags: less into the turn while the lean is still building
+    chestX += state.sprX * 0.05;               // pushed back when accelerating, thrown forward when braking
     // kick: lean away from the kicking leg for balance
     if (r.kickT > 0 && r.kickSide) { const p = 1 - r.kickT / 0.46; chestZ += -r.kickSide * Math.sin(Math.min(1, p / 0.6) * Math.PI) * 0.16; }
     // hit: jerk and shake (before the IK, so the hands stay on the bars)
