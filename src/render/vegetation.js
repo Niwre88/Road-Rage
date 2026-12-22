@@ -146,7 +146,7 @@ function palmFronds(rng, top, count) {
     const a = (k / count) * Math.PI * 2 + rng() * 0.5;
     const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    const len = (upper ? 3.6 : 5.0) + rng() * 1.3;
+    const len = (upper ? 4.0 : 5.8) + rng() * 1.4;
     const lift = upper ? 2.4 + rng() * 0.8 : 0.9 + rng() * 0.6;
     const droop = upper ? 1.8 : 5.2 + rng() * 1.6;
     const segs = 7;
@@ -156,7 +156,7 @@ function palmFronds(rng, top, count) {
       const t = i / segs;
       const p = new THREE.Vector3(...top).addScaledVector(dir, t * len * (upper ? 0.8 : 1)).add(new THREE.Vector3(0, lift * Math.sin(t * Math.PI * 0.55) - t * t * droop, 0));
       // leaflets: narrow at the stalk, widest past the middle, a ragged point at the tip
-      const w = (t < 0.12 ? t / 0.12 * 0.35 : 1.05 * Math.sin(Math.min(1, (t - 0.12) / 0.88 * 1.1 + 0.15) * Math.PI) + 0.08) * (upper ? 0.8 : 1);
+      const w = (t < 0.12 ? t / 0.12 * 0.4 : 1.2 * Math.sin(Math.min(1, (t - 0.12) / 0.88 * 1.1 + 0.15) * Math.PI) + 0.08) * (upper ? 0.8 : 1);
       const n = new THREE.Vector3(0, 1, 0).addScaledVector(dir, 0.25).normalize();
       // V-fold along the rachis, a slight twist towards the tip
       const fold = 0.45 + t * 0.2;
@@ -329,7 +329,7 @@ export function treePrototype(kind, renderer, quality, snow = false) {
     }
     case 'palm': {
       parts.push({ geometry: branch([0, -0.3, 0], [0.9, 8.2, 0], 0.26, 0.19, 8, [0.6, 0, 0]), material: bark('palm') });
-      parts.push({ geometry: palmFronds(rng, [1.0, 8.3, 0], quality === 'low' ? 12 : 18), material: leafMat('palm', 'palm'), tint: true });
+      parts.push({ geometry: palmFronds(rng, [1.0, 8.3, 0], quality === 'low' ? 14 : 24), material: leafMat('palm', 'palm'), tint: true });
       // crown shaft and a cluster of coconuts under the fronds
       const nuts = [];
       for (let k = 0; k < 5; k++) { const a = k * 1.3; nuts.push(new THREE.SphereGeometry(0.17, 7, 5).translate(1.0 + Math.cos(a) * 0.24, 7.95 - (k % 2) * 0.15, Math.sin(a) * 0.24)); }

@@ -285,16 +285,28 @@ export function foliageTexture(renderer, kind = 'broad') {
     } else if (kind === 'palm') {
       ctx.strokeStyle = '#6a6a3a'; ctx.lineWidth = 6;
       ctx.beginPath(); ctx.moveTo(S * 0.02, S / 2); ctx.quadraticCurveTo(S / 2, S * 0.42, S * 0.98, S * 0.55); ctx.stroke();
-      for (let k = 0; k < 50; k++) {
-        const t = k / 50;
+      // leaflets: tapered blades (filled, widest near the rachis), dense enough to read as a frond, sky between the tips
+      for (let k = 0; k < 74; k++) {
+        const t = k / 74;
         const x = S * 0.04 + t * S * 0.92, y = S / 2 - Math.sin(t * Math.PI) * S * 0.06 + t * S * 0.05;
-        const L = S * 0.36 * Math.sin(Math.min(1, t * 1.4 + 0.15) * Math.PI) + 10;
+        const L = S * 0.45 * Math.sin(Math.min(1, t * 1.3 + 0.12) * Math.PI) + 12;
         for (const sd of [-1, 1]) {
-          ctx.strokeStyle = `hsl(${80 + rng() * 25}, ${42 + rng() * 15}%, ${26 + rng() * 18}%)`;
-          ctx.lineWidth = 4 + rng() * 1.5;   // narrow leaflets with sky between them
-          ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + L * 0.35, y + sd * L * 0.4, x + L * 0.55, y + sd * L * 0.85); ctx.stroke();
+          if (rng() < 0.06) continue;   // a torn-off leaflet here and there
+          const l = 24 + rng() * 16;
+          const ex = x + L * (0.5 + rng() * 0.12), ey = y + sd * L * (0.86 + rng() * 0.1);
+          const cx = x + L * 0.3, cy = y + sd * L * 0.42;
+          const wb = 4.5 + rng() * 2.5;
+          const g = ctx.createLinearGradient(x, y, ex, ey);
+          g.addColorStop(0, `hsl(${78 + rng() * 18}, ${46 + rng() * 14}%, ${l - 6}%)`);
+          g.addColorStop(1, `hsl(${70 + rng() * 22}, ${44 + rng() * 16}%, ${l + 8}%)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(x - wb * 0.6, y); ctx.quadraticCurveTo(cx - wb * 0.5, cy, ex, ey);
+          ctx.quadraticCurveTo(cx + wb * 0.9, cy + sd * -wb * 0.3, x + wb * 0.6, y); ctx.closePath(); ctx.fill();
         }
       }
+      ctx.strokeStyle = '#7a7444'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(S * 0.02, S / 2); ctx.quadraticCurveTo(S / 2, S * 0.42, S * 0.98, S * 0.55); ctx.stroke();
     } else if (kind === 'grass') {
       // a tuft, not a hedge: blades root near the middle, are tallest there and fan outwards,
       // so the quad's outline never shows as a rectangle
