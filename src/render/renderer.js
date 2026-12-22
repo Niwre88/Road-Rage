@@ -610,6 +610,12 @@ function createParticles(scene, theme = {}) {
             continue;
           }
           if (r.state !== 'ride') continue;
+          // knee slider on the tarmac in a hard lean: a few sparks off the inside knee
+          if (!r.offroad && !theme.wet && Math.abs(r.lean) > 0.6 && r.speed > 20 && Math.random() < 0.55) {
+            track.toWorld(r.s - 0.05, r.x + Math.sign(r.lean) * 0.62, w);
+            const y = track.sample(r.s).y;
+            for (let i = 0; i < 2; i++) spawn(w.x, y + 0.04, w.z, 0xffb050, 0.07, 0.18 + Math.random() * 0.15, (Math.random() - 0.5) * 2.5, 0.4 + Math.random() * 1.2, (Math.random() - 0.5) * 2.5, 0.05, true);
+          }
           if (r.offroad && r.speed > 5) {
             track.toWorld(r.s - 0.8, r.x, w);
             const y = track.sample(r.s).y;
