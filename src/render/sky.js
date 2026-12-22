@@ -198,14 +198,14 @@ export function createMountains(theme, seed = 1, quality = 'high') {
     g.computeVertexNormals();
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide });
     // aerial perspective: distant rock takes the haze colour with a touch of sky blue
-    const hazeCol = new THREE.Color(theme.fog).lerp(new THREE.Color(theme.skyTop), theme.night ? 0 : 0.18);
+    const hazeCol = new THREE.Color(theme.fog).lerp(new THREE.Color(theme.skyTop), theme.night || theme.fogDense ? 0 : 0.18);
     const green = !theme.mesas && !theme.snow && !theme.night;
     const kind = theme.mesas ? 'desert' : green ? 'green' : 'plain';
     // the strong sun would wash the rock out to white under ACES: darker albedo, snow stays bright
     const dim = theme.night ? 0.9 : theme.mesas ? 0.78 : theme.snow ? 0.8 : 0.62;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.hazeColor = { value: hazeCol };
-      sh.uniforms.hazeAmt = { value: L.haze };
+      sh.uniforms.hazeAmt = { value: theme.fogDense ? 0.96 : L.haze };   // dense fog swallows the far ranges
       sh.uniforms.snowCol = { value: new THREE.Color(theme.night ? 0x3a4458 : 0xf2f5fa) };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vLP;')
@@ -238,7 +238,7 @@ export function createMountains(theme, seed = 1, quality = 'high') {
           gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, hz);
           #include <tonemapping_fragment>`);
     };
-    m.customProgramCacheKey = () => 'mountain2|' + L.haze + kind + dim + (theme.snowCaps ? 's' : '') + (L.foot ? 'f' : '');
+    m.customProgramCacheKey = () => 'mountain2|' + (theme.fogDense ? 'fd' : '') + L.haze + kind + dim + (theme.snowCaps ? 's' : '') + (L.foot ? 'f' : '');
     const mesh = new THREE.Mesh(g, m);
     mesh.frustumCulled = false;
     mesh.renderOrder = -5;
