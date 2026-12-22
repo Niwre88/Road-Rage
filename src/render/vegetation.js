@@ -173,29 +173,49 @@ function palmFronds(rng, top, count) {
 }
 
 // Saguaro-style cactus with ribs.
-function cactusGeometry() {
-  const parts = [];
-  const ribbed = (a, b, r0, r1) => {
-    const g = branch(a, b, r0, r1, 16);
-    const pos = g.attributes.position, uv = g.attributes.uv;
-    // push ribs out along the normal
-    const nrm = g.attributes.normal;
-    for (let i = 0; i < pos.count; i++) {
-      const rib = Math.cos(uv.getX(i) / Math.max(1, Math.round(r0 * 6)) * Math.PI * 2 * 12) * 0.035;
-      pos.setXYZ(i, pos.getX(i) + nrm.getX(i) * rib, pos.getY(i) + nrm.getY(i) * rib, pos.getZ(i) + nrm.getZ(i) * rib);
+// Saguaro: a ribbed trunk and arms swept along smooth curves (sideways out of the trunk, then bending up),
+// each closing in a rounded dome. Grooves between the ribs are darker (vertex colour multiplies the tint).
+function ribbedTube(points, r0, r1, ribs = 12, segs = 44, rings = 22) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const frames = curve.computeFrenetFrames(rings, false);
+  const pos = [], col = [], uv = [], idx = [];
+  const P = new THREE.Vector3(), D = new THREE.Vector3();
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings;
+    curve.getPointAt(t, P);
+    const N = frames.normals[i], B = frames.binormals[i];
+    let r = r0 + (r1 - r0) * t;
+    if (t > 0.8) r *= Math.pow(Math.max(0, 1 - ((t - 0.8) / 0.2) ** 2), 0.42);   // rounded dome
+    for (let j = 0; j <= segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      const rib = Math.cos(a * ribs);
+      const rr = r * (1 + 0.075 * Math.sign(rib) * Math.pow(Math.abs(rib), 0.6));
+      D.copy(N).multiplyScalar(Math.cos(a)).addScaledVector(B, Math.sin(a));
+      pos.push(P.x + D.x * rr, P.y + D.y * rr, P.z + D.z * rr);
+      const sh = 0.72 + 0.33 * (rib * 0.5 + 0.5) + (t > 0.9 ? 0.08 : 0);
+      col.push(sh, sh, sh * 0.95);
+      uv.push(j / segs, t);
     }
-    g.computeVertexNormals();
-    return g;
-  };
-  parts.push(ribbed([0, -0.2, 0], [0, 5.2, 0], 0.42, 0.36));
-  parts.push(new THREE.SphereGeometry(0.36, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 5.2, 0));
-  parts.push(ribbed([0.3, 2.0, 0], [1.3, 2.4, 0], 0.27, 0.26, 12));
-  parts.push(ribbed([1.3, 2.3, 0], [1.4, 3.9, 0], 0.26, 0.24));
-  parts.push(new THREE.SphereGeometry(0.24, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(1.4, 3.9, 0));
-  parts.push(ribbed([-0.3, 2.8, 0], [-1.1, 3.1, 0], 0.24, 0.23));
-  parts.push(ribbed([-1.1, 3.0, 0], [-1.15, 4.3, 0], 0.23, 0.21));
-  parts.push(new THREE.SphereGeometry(0.21, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(-1.15, 4.3, 0));
-  return mergeGeometries(parts.map((g) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); return n; }));
+  }
+  for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
+    const a = i * (segs + 1) + j, b = a + segs + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g.toNonIndexed();
+}
+function cactusGeometry() {
+  return mergeGeometries([
+    ribbedTube([[0, -0.3, 0], [0.02, 1.8, 0], [-0.03, 3.8, 0], [0, 5.6, 0]], 0.42, 0.37, 14, 48, 34),
+    ribbedTube([[0.2, 1.9, 0], [0.8, 2.0, 0], [1.2, 2.45, 0], [1.3, 3.4, 0], [1.28, 4.15, 0]], 0.27, 0.25),
+    ribbedTube([[-0.2, 2.8, 0.05], [-0.75, 2.9, 0.1], [-1.05, 3.35, 0.12], [-1.1, 4.45, 0.1]], 0.25, 0.23),
+    ribbedTube([[0.03, 3.6, 0.2], [0.1, 3.7, 0.65], [0.13, 4.05, 0.88], [0.13, 4.7, 0.9]], 0.2, 0.19, 10, 36, 16),
+  ]);
 }
 
 // Smooth, noisy boulder.
@@ -326,7 +346,7 @@ export function treePrototype(kind, renderer, quality, snow = false) {
       break;
     }
     case 'cactus': {
-      parts.push({ geometry: cactusGeometry(), material: new THREE.MeshStandardMaterial({ color: 0x5a7d3e, roughness: 0.7 }), tint: true });
+      parts.push({ geometry: cactusGeometry(), material: new THREE.MeshStandardMaterial({ color: 0x5f8442, roughness: 0.75, vertexColors: true }), tint: true });
       break;
     }
     case 'rock': default: {
