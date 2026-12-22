@@ -651,7 +651,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   let copLights = null;
   if (isCop) {
     copLights = [0x2050ff, 0xff2030].map((c, k) => {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(4), toneMapped: false }));
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.8), toneMapped: false }));
       m.position.set(k ? 0.11 : -0.11, 0.9, -0.96);
       bike.add(m);
       return m;

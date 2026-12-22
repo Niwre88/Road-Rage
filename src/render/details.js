@@ -294,3 +294,61 @@ export function createBirds(count = 22, seed = 3) {
     },
   };
 }
+
+// ---------- tumbleweeds (desert) ----------
+// A few balls of dry twigs bowling across the road in the wind: they roll, hop over bumps and get re-launched
+// ahead of the player once they are behind or off to the side.
+export function createTumbleweeds(track, terrain, count = 4, seed = 9) {
+  const rng = mulberry32(seed ^ 0x7b1e);
+  const twigs = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let k = 0; k < 70; k++) {
+    const a = new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize().multiplyScalar(0.25 + rng() * 0.2);
+    const b = new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize().multiplyScalar(0.3 + rng() * 0.22);
+    const d = b.clone().sub(a), L = d.length();
+    twigs.push(new THREE.CylinderGeometry(0.008, 0.012, L, 3, 1, true).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
+  }
+  const geo = mergeGeometries(twigs);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x9a7a4a, roughness: 1 });
+  const group = new THREE.Group();
+  const w = {}, smp = {};
+  const items = Array.from({ length: count }, () => {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = true;
+    m.scale.setScalar(0.9 + rng() * 0.8);
+    const holder = new THREE.Group();   // faces along the road, so the ball rolls about the road's direction
+    holder.add(m);
+    group.add(holder);
+    return { m, holder, s: 0, lat: 0, v: 0, y: 0, vy: 0, live: false, delay: rng() * 4 };
+  });
+  const launch = (it, ps) => {
+    const dir = rng() < 0.5 ? -1 : 1;
+    it.s = ps + 110 + rng() * 120;
+    it.lat = -dir * (track.halfWidth + 5 + rng() * 8);
+    it.v = dir * (4 + rng() * 3.5);
+    it.y = 0; it.vy = 0; it.live = true;
+  };
+  return {
+    group,
+    update(dt, ps) {
+      for (const it of items) {
+        if (!it.live) { it.delay -= dt; it.holder.visible = false; if (it.delay <= 0) launch(it, ps); continue; }
+        it.lat += it.v * dt;
+        it.s += Math.sin(it.lat * 0.3) * 0.6 * dt;
+        // hops: gravity plus a random kick whenever it touches down
+        it.vy -= 9.8 * dt; it.y += it.vy * dt;
+        if (it.y <= 0) { it.y = 0; it.vy = rng() < 0.35 ? 1.5 + rng() * 2.5 : 0; }
+        const r = 0.45 * it.m.scale.x;
+        const ground = Math.abs(it.lat) <= track.halfWidth + 1 ? track.heightAt(it.s) : terrain.height(it.s, it.lat);
+        track.toWorld(it.s, it.lat, w);
+        track.sample(it.s, smp);
+        it.holder.position.set(w.x, ground + r + it.y, w.z);
+        it.holder.rotation.y = -smp.heading;
+        it.m.rotation.z -= (it.v / r) * dt;
+        it.m.rotation.x += 0.4 * dt;
+        it.holder.visible = true;
+        if (it.s < ps - 20 || Math.abs(it.lat) > track.halfWidth + 30) { it.live = false; it.delay = 1 + rng() * 5; }
+      }
+    },
+  };
+}

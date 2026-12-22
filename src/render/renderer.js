@@ -6,7 +6,7 @@ import { buildScenery } from './scenery.js';
 import { createBikeModel, weaponGeometries } from './bikeModel.js';
 import { createCarModel, updateCarFx } from './carModel.js';
 import { themeOf, weatherTheme } from './themes.js';
-import { createSkidMarks, createSpectators, createBirds } from './details.js';
+import { createSkidMarks, createSpectators, createBirds, createTumbleweeds } from './details.js';
 import { createSnow, createRain, createSplashes, createStreetLamps, addVehicleGlows, createLightning } from './weatherFx.js';
 import { createPost } from './post.js';
 import { wind } from './vegetation.js';
@@ -135,6 +135,7 @@ export function createRenderer(canvas, device) {
     }
     const details = { skid: createSkidMarks(race.track, quality, !!theme.wet), crowd: createSpectators(race.track, terrain, race.finishS, quality, seed, theme.night, !!theme.snow) };
     ns.add(details.skid.mesh, details.crowd.group);
+    if (theme.mesas && !theme.wet) { details.weeds = createTumbleweeds(race.track, terrain, quality === 'low' ? 2 : 4, seed); ns.add(details.weeds.group); }
     if (!theme.night && !theme.wet && !theme.fogDense && !theme.snowfall && quality !== 'low') { details.birds = createBirds(quality === 'high' ? 22 : 12, seed); ns.add(details.birds.mesh); }
     // weather / night
     const fx = { rain: null, splashes: null, lamps: null, spot: null, lightning: null, flash: 0, theme };
@@ -321,6 +322,7 @@ export function createRenderer(canvas, device) {
     world.details.skid.update(race, p.s);
     world.details.crowd.update(dt, p.s);
     if (world.details.birds) world.details.birds.update(dt, camera);
+    if (world.details.weeds) world.details.weeds.update(dt, p.s);
   }
 
   // Replay director: trackside TV cameras, helicopter, low front shots and the chase cam, cut every few seconds.
