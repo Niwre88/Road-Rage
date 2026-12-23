@@ -438,6 +438,13 @@ export function houseWallTexture(renderer, variant = 0, lit = false) {
   });
 }
 
+// Rough-cast plaster for the house walls (tinted per house).
+export function plasterTexture(renderer) {
+  return groundSet(renderer, 'putz', 256, (d, h) => {
+    const n = fbmField(256, 6, 5, 91), f = whiteField(256, 92);
+    for (let i = 0; i < 256 * 256; i++) { h[i] = n[i] * 0.5 + f[i] * 0.12; const v = 226 + (n[i] - 0.5) * 38 + (f[i] - 0.5) * 12; d[i * 4] = v; d[i * 4 + 1] = v * 0.985; d[i * 4 + 2] = v * 0.96; d[i * 4 + 3] = 255; }
+  });
+}
 export function roofTexture(renderer) {
   return cached('roof', () => {
     const S = 256;

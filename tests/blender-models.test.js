@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import POSE from '../src/render/riderPose.json';
+import { THEMES } from '../src/render/themes.js';
 import PALETTE from '../src/render/palette.json';
 
 const read = (name) => {
@@ -43,6 +44,19 @@ describe('Blender-Modelle', () => {
       expect(front, kind + ' Front zeigt nach -z').toBeLessThan(-len / 2 + 0.1);
     }
     for (const n of ['police_teile', 'police_blauA', 'police_blauB']) expect(mesh(n), n).toBeTruthy();
+  });
+  it('Natur: jede Pflanze der Landschaften hat Stamm, Laub und eine Fassung für die Ferne', () => {
+    const names = new Set(read('nature').json.nodes.map((n) => n.name));
+    for (const kind of new Set(Object.values(THEMES).flatMap((t) => t.trees))) {
+      if (kind === 'cactus') { expect(names.has('cactus0_koerper')).toBe(true); continue; }
+      if (kind === 'rock') { for (const i of [0, 1, 2]) expect(names.has(`rock${i}_stein`)).toBe(true); continue; }
+      for (const p of ['holz', 'blatt', 'blattM', 'blattF']) expect(names.has(`${kind}0_${p}`), `${kind}0_${p}`).toBe(true);
+    }
+  });
+  it('Gebäude: alle Arten mit Wänden, Teilen, Fenstern und Lampen', () => {
+    const names = new Set(read('gebaeude').json.nodes.map((n) => n.name));
+    for (const kind of ['landhaus', 'fachwerk', 'bungalow', 'scheune', 'lehmhaus', 'tanke']) for (const p of ['wand', 'teile', 'teileFern', 'glas', 'licht']) expect(names.has(`${kind}_${p}`), `${kind}_${p}`).toBe(true);
+    for (const kind of ['bank', 'kuebel', 'automat', 'cafe', 'klima', 'wassertank']) expect(names.has(kind + '_teile'), kind).toBe(true);
   });
   it('die Farbtabelle passt in die Textur', () => { expect(Object.keys(PALETTE).length).toBeLessThanOrEqual(64); });
   it('bleibt klein genug fürs Handy', () => {

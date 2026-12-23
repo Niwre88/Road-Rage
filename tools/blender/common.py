@@ -255,6 +255,8 @@ PALETTE = {
     'gold': (0xc79a3c, 0.26, 0.9), 'engine': (0x2b2d31, 0.5, 0.55), 'engine2': (0x4a4e54, 0.45, 0.7), 'carbon': (0x15171a, 0.3, 0.1), 'red': (0xc42418, 0.4, 0.2), 'yellow': (0xe8b020, 0.45, 0.0),
     'white': (0xe9e9e6, 0.5, 0.0), 'rim': (0x1c1d20, 0.35, 0.6), 'disc': (0x9a9ea4, 0.3, 1.0), 'orange': (0xf07a10, 0.3, 0.0), 'mirror': (0xc8d4dc, 0.05, 1.0), 'dash': (0x20262c, 0.2, 0.0),
     'chrome': (0xd8dade, 0.12, 1.0), 'glassdark': (0x0c1014, 0.08, 0.2), 'cloth': (0x3b3f46, 0.9, 0.0), 'wood': (0x7a5a3a, 0.85, 0.0), 'cargo': (0xd8d4c8, 0.6, 0.0), 'grey': (0x6c7076, 0.6, 0.1), 'lightgrey': (0xb4b8bc, 0.6, 0.0), 'lens': (0xdde4ea, 0.1, 0.3),
+    'blau': (0x1d3c8f, .35, .1), 'felge': (0xa9aeb4, .3, .8), 'bett': (0x1a1b1d, .8, .0),
+    'balken': (0x4a3020, .85, 0), 'holzhell': (0x9a7448, .8, 0), 'bretter': (0x7c3b28, .9, 0), 'laden': (0x3f5a3a, .7, 0), 'ladenblau': (0x3a5a78, .7, 0), 'sockel': (0x837d74, .92, 0), 'beton': (0xa3a19b, .9, 0), 'ziegel': (0x8c4a38, .92, 0), 'terrakotta': (0xb4623c, .85, 0), 'rahmen': (0xefebe2, .6, 0), 'tuer': (0x5a3a24, .6, 0), 'kupfer': (0x8a6a50, .45, .6), 'erde': (0x4a3828, .95, 0), 'gruen': (0x3f7a30, .9, 0), 'rosa': (0xd8486a, .8, 0), 'markise': (0xc8402c, .85, 0), 'tankrot': (0xd23020, .4, 0),
 }
 PNAMES = list(PALETTE)
 def pal(name):

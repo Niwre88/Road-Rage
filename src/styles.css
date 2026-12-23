@@ -359,3 +359,5 @@ kbd { display: inline-block; min-width: 26px; text-align: center; padding: 3px 7
 .hud-msg.hint { font: 700 clamp(15px, 2.1vw, 21px)/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif; text-transform: none; font-style: normal; color: #fff; top: 22%; width: min(78vw, 720px); text-align: center; white-space: normal; padding: 12px 18px; border-radius: 14px; background: rgba(10, 12, 18, .72); box-shadow: 0 6px 24px rgba(0,0,0,.4); }
 .bar.nitro label { max-width: 110px; }
 .hud-touch .bar.nitro { width: 124px; }
+/* phone: the hint sits below the bars and stays between the buttons */
+.hud-touch .hud-msg.hint { top: calc(116px + var(--sa-t)); width: min(56vw, 560px); padding: 8px 14px; font-size: clamp(13px, 1.9vw, 17px); }

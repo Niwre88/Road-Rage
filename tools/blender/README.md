@@ -8,6 +8,8 @@ Das Spiel braucht Blender nicht: Es lädt nur die fertigen `.glb`-Dateien. Fehlt
 | `rider.py` | `rider.glb`: Fahrer mit Lederkombi, Helm, Skelett, dazu eine einfache Fassung für die Ferne |
 | `bike.py sport`, `naked`, `super` | `bike-*.glb`: Motorräder, Lack als Maske (Farbe kommt aus dem Spiel), alle übrigen Teile über eine gemeinsame Farbtabelle |
 | `car.py` | `cars.glb`: Limousine, Kleinwagen, Pick-up, Transporter, LKW und die Teile fürs Polizeiauto; Lack als Maske, Scheiben im grünen Kanal |
+| `nature.py` | `nature.glb`: Bäume, Büsche, Kakteen, Felsen; die Blatttextur entsteht aus modellierten Zweigen, Blattdurchsichtigkeit steckt in der zweiten Textur |
+| `house.py` | `gebaeude.glb`: Häuser, Scheune, Tankstelle, Straßenmöbel und Dachaufbauten |
 
 ## Neu bauen
 
@@ -19,6 +21,8 @@ MPFB=/pfad/zu/mpfb2 ./venv/bin/python tools/blender/rider.py            # Export
 MPFB=/pfad/zu/mpfb2 ./venv/bin/python tools/blender/rider.py preview    # nur ein Vorschaubild
 ./venv/bin/python tools/blender/bike.py sport
 ./venv/bin/python tools/blender/car.py                   # etwa 2 Minuten; Vorschau: car.py preview van
+./venv/bin/python tools/blender/nature.py                # Vorschau: nature.py preview oak fir
+./venv/bin/python tools/blender/house.py                 # Vorschau: house.py preview tanke
 node tools/blender/pack.mjs /tmp/roh      # verkleinert auf etwa ein Drittel und legt alles nach public/models
 ```
 

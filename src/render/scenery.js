@@ -4,8 +4,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange, pick } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { VERGE } from './road.js';
+import { getModel } from './assets.js';
 import { signTexture, bannerTexture, houseWallTexture, roofTexture, facadeTexture, shopTexture, SHOP_VARIANTS, FACADE_STYLES, highwaySignTexture, pavingTexture, wornPaintTexture, crossingSignTexture } from './textures.js';
-import { treePrototype, buildGrass, setRockTheme } from './vegetation.js';
+import { planBuildings, buildBuildings, buildStreetFurniture, roofUnits } from './buildings.js';
+import { treePrototype, treeVariants, buildGrass, setRockTheme } from './vegetation.js';
 
 const BLOCK = 512; // metres per instancing block (for frustum culling)
 
@@ -189,15 +191,18 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
 
   // ---------- trees / rocks ----------
   setRockTheme(theme);
-  const kinds = [...new Set(theme.trees)];
-  const protos = Object.fromEntries(kinds.map((k) => [k, treePrototype(k, renderer, quality, !!theme.snowTrees)]));
-  const buckets = {};
+  const variants = {};   // several shapes per kind, picked by the rotation (does not disturb the random sequence)
+  const buckets = {}, lod = [], lodRange = BLOCK / 2 + (quality === 'high' ? 140 : quality === 'medium' ? 70 : 20);
   const place = (kind, s, lat, scale, rot, tint, noShadow = false) => {
     const b = Math.floor(s / BLOCK);
-    const key = kind + ':' + b + (noShadow ? ':ns' : '');
-    (buckets[key] ||= { kind, items: [], noShadow }).items.push({ s, lat, scale, rot, tint });
+    if (taken(s, lat, kind === 'rock' || kind === 'bush' ? 1.5 : 3)) return;
+    const v = Math.floor(rot * 997) % (variants[kind] ||= treeVariants(kind, quality));
+    const key = kind + v + ':' + b + (noShadow ? ':ns' : '');
+    (buckets[key] ||= { kind, v, b, items: [], noShadow }).items.push({ s, lat, scale, rot, tint });
   };
-  const occupied = []; // houses reserve space
+  // modelled buildings are planned first, so that no tree grows through them
+  const plan = planBuildings(track, theme, terrain, roadside, finishS);
+  const taken = (s, lat, r) => plan && plan.some((o) => Math.abs(o.s - s) < o.halfS + r && Math.abs(o.lat - lat) < o.halfLat + r);
   for (let s = 20; s < track.length; s += 6 / density) {
     for (const side of [-1, 1]) {
       if (terrain.water && side === terrain.water.side) {
@@ -228,7 +233,6 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
     }
   }
   // extra rocks
-  if (theme.rocks > 0 && !kinds.includes('rock')) protos.rock = treePrototype('rock', renderer, quality, !!theme.snowTrees);
   for (let s = 30; s < track.length; s += 40) {
     if (rng() > theme.rocks) continue;
     const side = rng() < 0.5 ? -1 : 1;
@@ -239,8 +243,8 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
   const col = new THREE.Color();
   for (const key in buckets) {
-    const { kind, items, noShadow } = buckets[key];
-    for (const part of protos[kind]) {
+    const { kind, v, b, items, noShadow } = buckets[key];
+    for (const part of treePrototype(kind, renderer, quality, !!theme.snowTrees, v)) {
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, items.length);
       items.forEach((it, k) => {
         track.toWorld(it.s, it.lat, w);
@@ -256,11 +260,22 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
       mesh.castShadow = castTrees && !noShadow;
       mesh.receiveShadow = kind === 'rock';
       group.add(mesh);
+      if (part.far !== undefined) {   // simpler shape for blocks further away (same positions and tints)
+        let far = null;
+        if (part.far) {
+          far = new THREE.InstancedMesh(part.far, part.material, items.length);
+          far.instanceMatrix = mesh.instanceMatrix; far.instanceColor = mesh.instanceColor;
+          far.computeBoundingSphere(); far.visible = false;
+          group.add(far);
+        }
+        lod.push({ s: (b + 0.5) * BLOCK, near: mesh, far });
+      }
     }
   }
 
   // ---------- houses ----------
-  if (theme.houses > 0) {
+  const houses = plan ? buildBuildings(group, plan, track, theme, terrain, renderer, quality) : null;
+  if (theme.houses > 0 && !plan) {
     const { body, roof } = houseGeometries();
     // wall materials per variant (plaster / half-timbered), dark and lit (at night most houses have lights on)
     const wallMats = [0, 1].map((v) => new THREE.MeshStandardMaterial({ map: houseWallTexture(renderer, v), roughness: 0.9 }));
@@ -355,15 +370,16 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
       if (!(terrain.water && side === terrain.water.side)) {
         const lat = side * (hw + VERGE + 4.5);
         const p = [], idx = [];
-        let k = 0;
+        let k = 0, gap = false;
         for (let ss = s; ss < Math.min(track.length, s + len); ss += 3) {
           const ll = terrain.clampLateral(Math.round(ss / track.step), lat);
+          if (taken(ss, ll, 3)) { gap = true; continue; }
           track.toWorld(ss, ll, w);
           const y = terrain.height(ss, ll);
           fencePosts.push({ x: w.x, y, z: w.z });
           p.push(w.x, y + 1.05, w.z, w.x, y + 0.95, w.z, w.x, y + 0.6, w.z, w.x, y + 0.5, w.z);
-          if (k > 0) { const a = (k - 1) * 4, b = k * 4; idx.push(a, b, a + 1, a + 1, b, b + 1, a + 2, b + 2, a + 3, a + 3, b + 2, b + 3); }
-          k++;
+          if (k > 0 && !gap) { const a = (k - 1) * 4, b = k * 4; idx.push(a, b, a + 1, a + 1, b, b + 1, a + 2, b + 2, a + 3, a + 3, b + 2, b + 3); }
+          k++; gap = false;
         }
         if (k > 1) {
           const g = new THREE.BufferGeometry();
@@ -407,6 +423,7 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
     for (let s = 40; s < track.length; s += 45) {
       if (fbm2(s * 0.004, 3, terrain.seed, 2) > theme.poles + 0.25) { prev = null; continue; }
       const lat = terrain.clampLateral(Math.round(s / track.step), side * (hw + VERGE + 7));
+      if (taken(s, lat, 1)) continue;   // the wires pass over the building's forecourt
       track.toWorld(s, lat, w);
       const y = terrain.height(s, lat);
       track.sample(s, tmp);
@@ -515,9 +532,9 @@ export function buildScenery(track, theme, terrain, roadside, renderer, quality,
   gantry(34, 'ROAD RAGE', '#c81d25');
   gantry(finishS, 'ZIEL', '#1d5fc8');
 
-  const grass = buildGrass(track, terrain, theme, quality, hw, VERGE);
+  const grass = buildGrass(track, terrain, theme, quality, hw, VERGE, (s, lat) => taken(s, lat, 0) || (plan && plan.some((o) => o.kind === 'tanke' && lat * o.side > 0 && Math.abs(Math.abs(s - o.s) - 7.2) < 3.2 && Math.abs(lat) < Math.abs(o.lat))));
   if (grass) group.add(grass.group);
-  return { group, update(playerS) { if (grass) grass.update(playerS); } };
+  return { group, update(playerS) { if (grass) grass.update(playerS); if (houses) houses.update(playerS); for (const l of lod) { const near = Math.abs(l.s - playerS) < lodRange; l.near.visible = near; if (l.far) l.far.visible = !near; } } };
 }
 
 // High-rise blocks close to the road. A few prototype sizes with UVs in metres (windows keep their size),
@@ -557,20 +574,24 @@ function buildCity(group, track, terrain, theme, renderer, quality, rng, finishS
     return parts.length ? mergeGeometries(parts) : null;
   });
   // roofs: parapet, air-conditioning units, a water tank or an antenna mast
+  const modelled = !!getModel('gebaeude'), unitLists = [];
   const roofProtos = sizes.map(({ w, h, d, tower }, k) => {
     const top = h - 2, parts = [];
     const grey = 0x8f8d88, dark = 0x55575a;
     parts.push(vc(new THREE.BoxGeometry(w, 0.9, 0.3).translate(0, top + 0.45, d / 2 - 0.15), grey), vc(new THREE.BoxGeometry(w, 0.9, 0.3).translate(0, top + 0.45, -d / 2 + 0.15), grey));
     parts.push(vc(new THREE.BoxGeometry(0.3, 0.9, d).translate(w / 2 - 0.15, top + 0.45, 0), grey), vc(new THREE.BoxGeometry(0.3, 0.9, d).translate(-w / 2 + 0.15, top + 0.45, 0), grey));
     const r = mulberry32(k * 97 + 5);
-    for (let q = 0; q < 2 + Math.floor(r() * 3); q++) parts.push(vc(new THREE.BoxGeometry(1.6, 1.1, 2.2).translate((r() - 0.5) * (w - 4), top + 0.55, (r() - 0.5) * (d - 4)), 0xb7b9bb));
+    const units = [];
+    for (let q = 0; q < 2 + Math.floor(r() * 3); q++) if (modelled) units.push(['klima', (r() - 0.5) * (w - 4), (r() - 0.5) * (d - 4), Math.floor(r() * 4)]); else parts.push(vc(new THREE.BoxGeometry(1.6, 1.1, 2.2).translate((r() - 0.5) * (w - 4), top + 0.55, (r() - 0.5) * (d - 4)), 0xb7b9bb));
     if (tower) {
       parts.push(vc(new THREE.BoxGeometry(w * 0.55, 3.5, d * 0.55).translate(0, top + 1.75, 0), dark));
       parts.push(vc(new THREE.CylinderGeometry(0.12, 0.2, 9, 6).translate(w * 0.15, top + 3.5 + 4.5, 0), 0xc8c8c8));
-    } else if (r() < 0.5) {
+    } else if (r() < 0.5 && modelled) units.push(['wassertank', w * 0.22, -d * 0.15, 0]);
+    else if (r() < 0.5) {
       parts.push(vc(new THREE.CylinderGeometry(1.3, 1.3, 2.6, 12).translate(w * 0.22, top + 2.6, -d * 0.15), 0x7a5a3a));
       for (const [lx, lz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) parts.push(vc(new THREE.BoxGeometry(0.12, 1.3, 0.12).translate(w * 0.22 + lx, top + 0.65, -d * 0.15 + lz), dark));
     }
+    unitLists[k] = units.map((u) => [u[0], u[1], top, u[2], u[3]]);
     return mergeGeometries(parts);
   });
   const night = !!theme.night;
@@ -630,9 +651,11 @@ function buildCity(group, track, terrain, theme, renderer, quality, rng, finishS
       if (sub.length) inst(shopProtos[k], shopMats[v], sub);
     }
     if (awningProtos[k]) inst(awningProtos[k], detailMat, list, (it) => it.awning).castShadow = false;
+    if (modelled && quality !== 'low') roofUnits(group, list, unitLists[k]);
     if (quality !== 'low') inst(roofProtos[k], detailMat, list, () => 0xffffff).castShadow = false;
   });
   buildSidewalks(group, track, terrain, renderer, finishS);
+  if (modelled && quality !== 'low') buildStreetFurniture(group, track, terrain, theme, rng, finishS, quality);
 }
 
 // City sidewalks: a granite kerb 12 cm above the asphalt, then concrete slabs out to the shop fronts.

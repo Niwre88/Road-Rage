@@ -4,7 +4,7 @@ import sys; sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from common import *
 import time
 A = np.array; reset(); T0 = time.time(); PREVIEW = 'preview' in sys.argv; ONLY = [a for a in sys.argv[1:] if a in ('car', 'hatch', 'police', 'pickup', 'van', 'truck')]
-paint = mat('lack', (0.1, 0.2, 0.5), 0.3, 0.2, 1); lamp = mat('licht', (1, .95, .85), .2, emit=(1, .95, .85)); red_ = mat('ruecklicht', (1, .05, .02), .2, emit=(1, .05, .02)); PALETTE['blau'] = (0x1d3c8f, .35, .1); PALETTE['felge'] = (0xa9aeb4, .3, .8); PALETTE['bett'] = (0x1a1b1d, .8, .0); PNAMES[:] = list(PALETTE)
+paint = mat('lack', (0.1, 0.2, 0.5), 0.3, 0.2, 1); lamp = mat('licht', (1, .95, .85), .2, emit=(1, .95, .85)); red_ = mat('ruecklicht', (1, .05, .02), .2, emit=(1, .05, .02))
 
 # stations: z, height in the middle, height and half width of the upper edge, belt height, half width, lower edge
 SPEC = {

@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32, randRange } from '../core/rng.js';
 import { fbm2 } from '../core/noise.js';
 import { barkTexture, foliageTexture, rockTexture } from './textures.js';
+import { getModel } from './assets.js';
 
 export const wind = { value: 0 };
 
@@ -281,11 +282,61 @@ function withSnow(mat, amount = 0.85) {
   return mat;
 }
 
+// ---------- plants and rocks modelled in Blender (tools/blender/nature.py) ----------
+const BARK = { oak: 'oak', poplar: 'oak', birch: 'birch', fir: 'pine', pine: 'pine', palm: 'palm', bush: 'oak', shrub: 'oak' };
+const LEAF_LIGHT = new THREE.Color(1.45, 1.45, 1.35);
+const natureMats = new Map();
+const natureMat = (key, make) => { if (!natureMats.has(key)) { const m = make(); m.userData.shared = true; natureMats.set(key, m); } return natureMats.get(key); };
+const leafTextures = () => { const m = Object.values(getModel('nature').parts).find((o) => o.material.name === 'laub').material; return { map: m.map, alphaMap: m.emissiveMap }; };
+// Alpha-tested leaves lose their thin tips in the smaller mip levels: strengthen the alpha with the distance.
+function keepLeaves(mat, strength = 0.3) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+      { vec2 lx = dFdx(vAlphaMapUv) * vec2(1536.0, 1024.0), ly = dFdy(vAlphaMapUv) * vec2(1536.0, 1024.0); diffuseColor.a *= 1.0 + ${strength.toFixed(2)} * max(0.0, 0.5 * log2(max(dot(lx, lx), dot(ly, ly)) + 1e-6)); }`);
+  };
+  return mat;
+}
+export function treeVariants(kind, quality = 'high') {
+  const m = getModel('nature');
+  if (!m || (quality !== 'high' && kind !== 'rock')) return 1;
+  let n = 0;
+  while (['blatt', 'koerper', 'stein'].some((p) => m.parts[kind + n + '_' + p])) n++;
+  return Math.max(1, n);
+}
+function naturePrototype(kind, variant, renderer, quality, snow) {
+  const model = getModel('nature');
+  if (!model) return null;
+  const P = (n) => model.parts[kind + variant + '_' + n]?.geometry, sn = snow ? 'snow' : '', parts = [];
+  if (P('stein')) {
+    const t = rockTextureFor(renderer);
+    const m = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughness: 0.92, vertexColors: true });
+    return [{ geometry: P('stein'), material: snow ? withSnow(m, 0.75) : m, tint: true }];
+  }
+  if (P('koerper')) return [{ geometry: P('koerper'), material: natureMat('kaktus', () => new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: true })), tint: true }];
+  if (!P('blatt')) return null;
+  if (P('holz') && !(quality === 'low' && (kind === 'bush' || kind === 'shrub'))) {
+    parts.push({ geometry: P('holz'), far: P('holzF'), material: natureMat('rinde' + BARK[kind], () => { const t = barkTexture(renderer, BARK[kind]); return new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughness: 0.95, vertexColors: true }); }) });
+  }
+  if (P('nuss') && quality !== 'low') parts.push({ geometry: P('nuss'), far: null, material: natureMat('nuss', () => new THREE.MeshStandardMaterial({ color: 0x5b4a2a, roughness: 0.8 })) });
+  parts.push({
+    geometry: P(quality === 'high' ? 'blatt' : 'blattM'), far: P('blattF'), tint: true,
+    material: natureMat('laub' + quality + sn, () => {
+      const m = keepLeaves(withWind(new THREE.MeshLambertMaterial({ ...leafTextures(), color: LEAF_LIGHT, alphaTest: 0.4, alphaToCoverage: quality !== 'low', side: THREE.DoubleSide, vertexColors: true }), 0.025, 'laubModell'));
+      return snow ? withSnow(m, 0.7) : m;
+    }),
+  });
+  return parts;
+}
+
 const protoCache = new Map();
 // Returns [{ geometry, material, tint }] – tint: whether the instance colour applies.
-export function treePrototype(kind, renderer, quality, snow = false) {
-  const key = kind + quality + (snow ? 'snow' : '');
+export function treePrototype(kind, renderer, quality, snow = false, variant = 0) {
+  const key = kind + variant + quality + (snow ? 'snow' : '') + (getModel('nature') ? 'm' : '');
   if (protoCache.has(key)) return protoCache.get(key);
+  const made = naturePrototype(kind, variant, renderer, quality, snow);
+  if (made) { protoCache.set(key, made); return made; }
   const rng = mulberry32(kind.length * 31 + 7);
   const parts = [];
   const leafMat = (tex, k) => withWind(new THREE.MeshLambertMaterial({
@@ -307,7 +358,7 @@ export function treePrototype(kind, renderer, quality, snow = false) {
       parts.push({ geometry: mergeGeometries(clusters.map(([x, y, z, rh, rv], k) => crownCards(rng, [x, y, z], [rh, rv, rh], Math.round(total * (k === 0 ? 0.3 : 0.14)), 1.25))), material: leafMat('broad', 'oak'), tint: true });
       break;
     }
-    case 'poplar': {
+    case 'birch': case 'poplar': {
       // tall narrow column: a straight trunk with steep branches, the crown dense from low down to the tip
       const pb = [branch([0, -0.3, 0], [0, 12.5, 0], 0.3, 0.06, 8)];
       for (let b = 0; b < 7; b++) {
@@ -368,19 +419,21 @@ const rockTextureFor = (renderer) => rockTexture(renderer, rockTheme || { id: 'm
 
 // ---------- grass clumps along the road ----------
 const GRASS_BLOCK = 100;
-export function buildGrass(track, terrain, theme, quality, hw, verge) {
+export function buildGrass(track, terrain, theme, quality, hw, verge, blocked = () => false) {
   if (quality === 'low' || theme.city) return null;   // the city has paved sidewalks instead
   const group = new THREE.Group();
   const rng = mulberry32(terrain.seed * 13 + 1);
   // clump: 3 crossed quads with upward normals (lit like the ground)
   const pos = [], nrm = [], uv = [], idx = [];
+  const modelled = !!getModel('nature');   // tuft rendered from single blades: sixth cell of the foliage texture (3 x 2)
+  const U = (u) => (modelled ? (2.05 + u * 0.9) / 3 : u), V = (v) => (modelled ? 1 - (1.062 + v * 0.9) / 2 : v), top = modelled ? 0.55 : 0.42;
   for (let k = 0; k < 3; k++) {
     const a = (k / 3) * Math.PI;
     const dx = Math.cos(a) * 0.4, dz = Math.sin(a) * 0.4;
     const b = pos.length / 3;
-    pos.push(-dx, 0, -dz, dx, 0, dz, dx, 0.42, dz, -dx, 0.42, -dz);
+    pos.push(-dx, 0, -dz, dx, 0, dz, dx, top, dz, -dx, top, -dz);
     for (let m = 0; m < 4; m++) nrm.push(0, 1, 0);
-    uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    uv.push(U(0), V(0), U(1), V(0), U(1), V(1), U(0), V(1));
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   }
   const geo = new THREE.BufferGeometry();
@@ -388,7 +441,7 @@ export function buildGrass(track, terrain, theme, quality, hw, verge) {
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
-  const mat = new THREE.MeshLambertMaterial({ map: foliageTexture(null, 'grass'), alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshLambertMaterial({ ...(modelled ? leafTextures() : { map: foliageTexture(null, 'grass') }), alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide });
   const fadeFar = quality === 'high' ? 150 : 95;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = wind;
@@ -399,9 +452,11 @@ export function buildGrass(track, terrain, theme, quality, hw, verge) {
         float fade = 1.0 - smoothstep(${(fadeFar * 0.6).toFixed(1)}, ${fadeFar.toFixed(1)}, distance(iw, cameraPosition));
         transformed *= fade;
         float sway = sin(uWind * 2.3 + iw.x * 0.35 + iw.z * 0.25) * 0.09 + sin(uWind * 4.1 + iw.z * 0.6) * 0.04;
-        transformed.x += sway * uv.y; transformed.z += sway * 0.5 * uv.y;`);
+        float bend = position.y / ${top.toFixed(2)};
+        transformed.x += sway * bend; transformed.z += sway * 0.5 * bend;`);
   };
-  mat.customProgramCacheKey = () => 'grass' + fadeFar;
+  if (modelled) { keepLeaves(mat, 0.12); mat.color.setScalar(1.45); }
+  mat.customProgramCacheKey = () => 'grass' + fadeFar + modelled;
   const sandy = !!theme.mesas, snowy = !!theme.snow;
   // desert: dry tufts; snow: a few straw-coloured stalks poking out of the snow
   const tints = theme.tufts || (sandy ? [0xb89a5a, 0xa08850, 0xc8ab6a] : snowy ? [0x7a6a48, 0x8a7854, 0x6a5e44] : theme.grass);
@@ -418,7 +473,7 @@ export function buildGrass(track, terrain, theme, quality, hw, verge) {
       // dense near the verge, thinner further out
       const d = verge * 0.6 + Math.pow(rng(), 2.6) * 18;
       const lat = terrain.clampLateral(Math.round(s / track.step), side * (hw + d));
-      if (Math.abs(lat) < hw + 0.9) continue;
+      if (Math.abs(lat) < hw + 0.9 || blocked(s, lat)) continue;
       items.push({ s, lat });
     }
     if (!items.length) continue;
