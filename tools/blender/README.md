@@ -6,14 +6,18 @@ Das Spiel braucht Blender nicht: Es lädt nur die fertigen `.glb`-Dateien. Fehlt
 | Skript | Ergebnis |
 | --- | --- |
 | `rider.py` | `rider.glb`: Fahrer mit Lederkombi, Helm, Skelett, dazu eine einfache Fassung für die Ferne |
+| `bike.py sport`, `naked`, `super` | `bike-*.glb`: Motorräder, Lack als Maske (Farbe kommt aus dem Spiel), alle übrigen Teile über eine gemeinsame Farbtabelle |
 
 ## Neu bauen
 
 ```
 python3.13 -m venv venv && ./venv/bin/pip install bpy numpy
 git clone --depth 1 https://github.com/makehumancommunity/mpfb2
+export MODEL_OUT=/tmp/roh        # unkomprimierte Dateien
 MPFB=/pfad/zu/mpfb2 ./venv/bin/python tools/blender/rider.py            # Export
 MPFB=/pfad/zu/mpfb2 ./venv/bin/python tools/blender/rider.py preview    # nur ein Vorschaubild
+./venv/bin/python tools/blender/bike.py sport
+node tools/blender/pack.mjs /tmp/roh      # verkleinert auf etwa ein Drittel und legt alles nach public/models
 ```
 
 - `MODEL_OUT`: Zielordner (Standard `public/models`), `MODEL_WORK`: Ordner für Zwischenbilder

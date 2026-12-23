@@ -6,7 +6,8 @@ import { CRASH_TIME } from '../game/combat.js';
 import { loft, lathe } from './loft.js';
 
 import { getModel } from './assets.js';
-import { createRiderModel } from './riderModel.js';
+import { createRiderModel, maskMaterial } from './riderModel.js';
+import { paletteMaterial } from './palette.js';
 
 const WHEEL_R = 0.31;
 const FRONT_Z = -0.7, REAR_Z = 0.72;
@@ -329,6 +330,8 @@ function rimGeometry(color) {
 const liveryCache = new Map();
 const BIB_GEO = new THREE.PlaneGeometry(0.17, 0.125);
 BIB_GEO.userData.shared = true;
+const BLOB_GEO = new THREE.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2).scale(0.55, 1, 1.35);   // contact shadow
+BLOB_GEO.userData.shared = true;
 const bibCache = new Map();
 function bibMaterial(number) {
   if (bibCache.has(number)) return bibCache.get(number);
@@ -614,7 +617,7 @@ function sharedMaterials(quality) {
     tyre: new THREE.MeshStandardMaterial({ color: 0x18181a, metalness: 0, roughness: 0.82 }),
     rim: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.3 }),
     seat: new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.75 }),
-    glass: hi ? new THREE.MeshPhysicalMaterial({ color: 0x3a4652, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.55, clearcoat: 1 })
+    glass: hi ? new THREE.MeshPhysicalMaterial({ color: 0x3a4652, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.55, clearcoat: 1, side: THREE.DoubleSide, forceSinglePass: true })
       : new THREE.MeshStandardMaterial({ color: 0x3a4652, roughness: 0.1, transparent: true, opacity: 0.6 }),
     lights: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(2.2, 2.2, 2.2) }),
     weapon: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }),
@@ -633,7 +636,6 @@ function sharedMaterials(quality) {
 }
 
 export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetColor, quality = 'high', isCop = false, number = 7, kind = 'sport' }) {
-  const g = sharedGeometries(kind);
   const naked = kind === 'naked';
   // grips: clip-ons low and forward on the sports bike, a wide high bar on the naked bike (rider sits up)
   const grip0 = naked ? [0.31, 1.035, -0.48] : GRIP;
@@ -642,21 +644,37 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   const lean = new THREE.Group();
   root.add(lean);
 
-  const livery = liveryTexture(color, accent, number, isCop);
-  const paint = quality !== 'low'
-    ? new THREE.MeshPhysicalMaterial({ map: livery, metalness: 0.25, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 })
-    : new THREE.MeshStandardMaterial({ map: livery, metalness: 0.3, roughness: 0.3 });
   const bike = new THREE.Group();
-  const meshes = [
-    new THREE.Mesh(g.body, paint), new THREE.Mesh(g.seat, M.seat),
-    new THREE.Mesh(g.metal, M.metal), new THREE.Mesh(g.plastic, M.plastic), new THREE.Mesh(g.lights, M.lights),
-  ];
-  if (g.screen) meshes.push(new THREE.Mesh(g.screen, M.glass));
-  bike.add(...meshes);
-  const rimCol = isCop ? 0x2a2c30 : new THREE.Color(accent).getHex() === 0xffffff ? 0x1a1a1c : accent;
   const front = new THREE.Group(), rear = new THREE.Group();
-  front.add(new THREE.Mesh(g.tyreF, M.tyre), new THREE.Mesh(rimGeometry(rimCol), M.rim));
-  rear.add(new THREE.Mesh(g.tyreR, M.tyre), new THREE.Mesh(rimGeometry(rimCol), M.rim));
+  const rimCol = isCop ? 0x2a2c30 : new THREE.Color(accent).getHex() === 0xffffff ? 0x1a1a1c : accent;
+  const bm = getModel('bike-' + kind);
+  const bikeNear = [], bikeFar = [];
+  let paint;
+  if (bm) {
+    // modelled in Blender (tools/blender/bike.py)
+    const B = bm.parts, lum = new THREE.Color(accent).getHSL({}).l;
+    paint = maskMaterial(B.lack.material, { main: isCop ? 0xf4f4f4 : color, contrast: isCop ? 0x1d3c8f : accent, dark: 0x101215, roughness: 0.3, darkRoughness: 0.42, clearcoat: 1, metalness: 0.2, quality });
+    const plain = paletteMaterial({ rim: new THREE.Color(rimCol).multiplyScalar(lum > 0.7 ? 0.8 : 1).getHex() });
+    const put = (to, geo, mat, list) => { const m = new THREE.Mesh(geo, mat); to.add(m); if (list) list.push(m); return m; };
+    put(bike, B.lack.geometry, paint, bikeNear); put(bike, B.lackFern.geometry, paint, bikeFar);
+    put(bike, B.teile.geometry, plain, bikeNear); put(bike, B.teileFern.geometry, plain, bikeFar);
+    put(front, B.radVorn.geometry, plain, bikeNear); put(front, B.radVornFern.geometry, plain, bikeFar);
+    put(rear, B.radHinten.geometry, plain, bikeNear); put(rear, B.radHintenFern.geometry, plain, bikeFar);
+    if (B.glas) put(bike, B.glas.geometry, M.glass, bikeNear);
+    put(bike, B.licht.geometry, M.lights);
+    if (isCop || number) put(bike, B.nummer.geometry, bibMaterial(isCop ? 'POLIZEI' : number), bikeNear);
+    for (const m of bikeFar) m.visible = false;
+  } else {
+    const g = sharedGeometries(kind);
+    const livery = liveryTexture(color, accent, number, isCop);
+    paint = quality !== 'low'
+      ? new THREE.MeshPhysicalMaterial({ map: livery, metalness: 0.25, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 })
+      : new THREE.MeshStandardMaterial({ map: livery, metalness: 0.3, roughness: 0.3 });
+    bike.add(new THREE.Mesh(g.body, paint), new THREE.Mesh(g.seat, M.seat), new THREE.Mesh(g.metal, M.metal), new THREE.Mesh(g.plastic, M.plastic), new THREE.Mesh(g.lights, M.lights));
+    if (g.screen) bike.add(new THREE.Mesh(g.screen, M.glass));
+    front.add(new THREE.Mesh(g.tyreF, M.tyre), new THREE.Mesh(rimGeometry(rimCol), M.rim));
+    rear.add(new THREE.Mesh(g.tyreR, M.tyre), new THREE.Mesh(rimGeometry(rimCol), M.rim));
+  }
   let blurMat = null;
   if (quality !== 'low') {
     const wb = wheelBlurParts();
@@ -678,7 +696,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     flame.add(m);
   }
   flame.quaternion.copy(flameQ);
-  flame.position.set(0.19, 0.71, 0.91);
+  flame.position.set(...(bm ? [0.194, 0.69, 0.9] : [0.19, 0.71, 0.91]));
   flame.visible = false;
   bike.add(flame);
 
@@ -686,7 +704,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   if (isCop) {
     copLights = [0x2050ff, 0xff2030].map((c, k) => {
       const m = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.8), toneMapped: false }));
-      m.position.set(k ? 0.11 : -0.11, 0.9, -0.96);
+      m.position.set(k ? 0.11 : -0.11, 0.9, bm ? -0.86 : -0.96);
       bike.add(m);
       return m;
     });
@@ -762,7 +780,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   // contact shadow
-  const blob = new THREE.Mesh(g.blob, M.blob);
+  const blob = new THREE.Mesh(BLOB_GEO, M.blob);
   blob.position.y = 0.03;
   blob.renderOrder = 1;
   root.add(blob);
@@ -1073,6 +1091,13 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     }
   }
 
+  let isFar = false;
+  function setFar(v) {
+    if (v === isFar) return;
+    isFar = v;
+    if (riderModel) riderModel.setFar(v);
+    if (bikeFar.length) { for (const m of bikeNear) m.visible = !v; for (const m of bikeFar) m.visible = v; }
+  }
   function dispose() {
     if (riderModel) riderModel.dispose();
     if (rg) { rg.body.dispose(); rg.hips.dispose(); rg.head.dispose(); rg.visor.dispose(); for (const s of [-1, 1]) for (const k of ['thigh', 'shin', 'foot']) rg.legs[s][k].dispose(); }
@@ -1082,5 +1107,5 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     flame.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
     if (copLights) copLights.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
   }
-  return { root, update, dispose, rider, bike, kind, rig, setFar(v) { if (riderModel) riderModel.setFar(v); }, headPos: naked ? [0, 0.9, -0.86] : [0, 0.79, -1.07] };
+  return { root, update, dispose, rider, bike, kind, rig, setFar, headPos: bm ? (naked ? [0, 0.93, -0.84] : [0, 0.8, -1.02]) : naked ? [0, 0.9, -0.86] : [0, 0.79, -1.07], tailPos: bm ? (kind === 'super' ? [0, 1.064, 1.0] : [0, 1.012, 0.985]) : [0, 1.075, 1.0] };
 }

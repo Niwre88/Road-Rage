@@ -152,7 +152,7 @@ export function createRenderer(canvas, device) {
       fx.lamps = createStreetLamps(race.track, race.finishS, quality, seed, terrain, !!theme.city);
       ns.add(fx.lamps.group);
       // the followed rider's headlight
-      fx.spot = new THREE.SpotLight(0xfff1dc, 260, 110, 0.42, 0.55, 1.25);
+      fx.spot = new THREE.SpotLight(0xfff1dc, 26, 110, 0.42, 0.55, 0.5);   // slow falloff: riders right in front are not burnt out
       ns.add(fx.spot, fx.spot.target);
     }
     else if (theme.city) {
@@ -185,7 +185,7 @@ export function createRenderer(canvas, device) {
   function makeBike(r, night = false) {
     const b = makeBikeModel(r);
     if (night) {
-      addVehicleGlows(b.bike, { head: [b.headPos], tail: [[0, 1.075, 1.0]], headSize: 0.75, tailSize: 0.42 });
+      addVehicleGlows(b.bike, { head: [b.headPos], tail: [b.tailPos], headSize: 0.75, tailSize: 0.42 });
       if (!r.isPlayer) addVehicleGlows(b.root, { beam: [-1.0, 16, 6, 0.32] });
     }
     return b;
@@ -428,7 +428,7 @@ export function createRenderer(canvas, device) {
         b.bike.updateWorldMatrix(true, false);
         fx.spot.position.copy(spotV.set(0, 0.95, -0.9).applyMatrix4(b.bike.matrixWorld));
         fx.spot.target.position.copy(spotV.set(0, 0.0, -26).applyMatrix4(b.root.matrixWorld));
-        fx.spot.intensity = 260;
+        fx.spot.intensity = 26;
       } else fx.spot.intensity = 0;
     }
     // lightning brightens sky, ambient and the rain

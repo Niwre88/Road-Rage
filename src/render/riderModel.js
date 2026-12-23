@@ -12,12 +12,12 @@ function boneInverse(name) {
 }
 
 // Turns the mask texture of a model into real colours.
-export function maskMaterial(src, { main, contrast, dark = 0x17181b, roughness = 0.5, darkRoughness = roughness, clearcoat = 0, quality = 'high' }) {
+export function maskMaterial(src, { main, contrast, dark = 0x17181b, roughness = 0.5, darkRoughness = roughness, clearcoat = 0, metalness = 0, quality = 'high' }) {
   const hi = quality !== 'low';
   const m = clearcoat && hi ? new THREE.MeshPhysicalMaterial({ clearcoat, clearcoatRoughness: 0.06 }) : new THREE.MeshStandardMaterial();
   m.map = src.map;
-  if (hi) m.normalMap = src.normalMap;
-  m.roughness = roughness; m.metalness = 0;
+  if (hi && src.normalMap) m.normalMap = src.normalMap;
+  m.roughness = roughness; m.metalness = metalness;
   const u = { uMain: { value: new THREE.Color(main) }, uCon: { value: new THREE.Color(contrast) }, uDark: { value: new THREE.Color(dark) }, uDarkR: { value: darkRoughness } };
   m.userData.colors = u;
   m.onBeforeCompile = (s) => {
@@ -28,6 +28,7 @@ export function maskMaterial(src, { main, contrast, dark = 0x17181b, roughness =
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, uDarkR, maskDark);');
   };
   m.customProgramCacheKey = () => 'mask';
+  m.vertexColors = false;
   return m;
 }
 

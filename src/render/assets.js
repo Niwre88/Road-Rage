@@ -2,17 +2,18 @@
 // generated in code, so the game also runs if a file is missing or still loading.
 import { NoColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-const FILES = ['rider'];
+const FILES = ['rider', 'bike-sport', 'bike-naked', 'bike-super'];
 // textures that hold masks instead of colours
-const MASKS = new Set(['rider', 'helmet']);
+const MASKS = new Set(['rider', 'helmet', 'lack']);
 const store = new Map();
 let pending = null;
 
 // Resolves when everything is loaded; never rejects (missing models just keep their fallback).
 export function loadModels(renderer = null, base = './models/') {
   if (pending) return pending;
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   pending = Promise.all(FILES.map(async (name) => {
     try {
       const gltf = await loader.loadAsync(base + name + '.glb');

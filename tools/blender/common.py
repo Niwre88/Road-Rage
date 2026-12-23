@@ -237,6 +237,94 @@ def unwrap(ob, angle=66, margin=0.006):
     activate(ob); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=margin, area_weight=0.0, correct_aspect=True, scale_to_bounds=False); bpy.ops.object.mode_set(mode='OBJECT')
 def export(obs, name, webp=85, skins=False, attrs=False):
+    for o in bpy.data.objects:
+        if o not in obs: o.name = 'x_' + o.name
+    for o in obs: o.name = o.name.split('.')[0]
+    for me in list(bpy.data.meshes): me.name = 'x_' + me.name
+    for o in obs:
+        if o.type == 'MESH': o.data.name = o.name; o.data.validate(); o.data.update()
+    assert len({o.name.split('.')[0] for o in obs}) == len(obs), [o.name for o in obs]
     activate(obs[0], obs)
     bpy.ops.export_scene.gltf(filepath=f'{OUT}/{name}.glb', export_format='GLB', use_selection=True, export_image_format='WEBP', export_image_quality=webp, export_yup=True, export_apply=not skins, export_skins=skins, export_animations=False, export_morph=False, export_attributes=attrs, export_vertex_color='ACTIVE', export_all_influences=False, export_influence_nb=4)
     print('EXPORT', name, os.path.getsize(f'{OUT}/{name}.glb') // 1024, 'KB')
+
+# ---------- palette: all plain parts share one material; the colour cell sits in the UV, the shade in the vertex colour ----------
+PALETTE = {
+    'black': (0x101113, 0.5, 0.0), 'plastic': (0x1c1e21, 0.62, 0.0), 'rubber': (0x161617, 0.85, 0.0), 'tyre': (0x1b1b1c, 0.8, 0.0), 'tyreside': (0x232324, 0.66, 0.0), 'seat': (0x191a1c, 0.72, 0.0),
+    'alu': (0xb9bec5, 0.34, 0.9), 'aludark': (0x6d737b, 0.42, 0.85), 'steel': (0x8f959c, 0.28, 1.0), 'steeldark': (0x3b3e43, 0.42, 0.9), 'titan': (0xa59c90, 0.3, 1.0), 'titanblue': (0x6f7590, 0.28, 1.0),
+    'gold': (0xc79a3c, 0.26, 0.9), 'engine': (0x2b2d31, 0.5, 0.55), 'engine2': (0x4a4e54, 0.45, 0.7), 'carbon': (0x15171a, 0.3, 0.1), 'red': (0xc42418, 0.4, 0.2), 'yellow': (0xe8b020, 0.45, 0.0),
+    'white': (0xe9e9e6, 0.5, 0.0), 'rim': (0x1c1d20, 0.35, 0.6), 'disc': (0x9a9ea4, 0.3, 1.0), 'orange': (0xf07a10, 0.3, 0.0), 'mirror': (0xc8d4dc, 0.05, 1.0), 'dash': (0x20262c, 0.2, 0.0),
+    'chrome': (0xd8dade, 0.12, 1.0), 'glassdark': (0x0c1014, 0.08, 0.2), 'cloth': (0x3b3f46, 0.9, 0.0), 'wood': (0x7a5a3a, 0.85, 0.0), 'cargo': (0xd8d4c8, 0.6, 0.0), 'grey': (0x6c7076, 0.6, 0.1), 'lightgrey': (0xb4b8bc, 0.6, 0.0), 'lens': (0xdde4ea, 0.1, 0.3),
+}
+PNAMES = list(PALETTE)
+def pal(name):
+    c, r, m = PALETTE[name]; q = mat('p_' + name, c, r, m); return q
+def to_palette(ob, shade=None):
+    """Turns the materials of the object into palette cells (UV) and the shade per vertex into a vertex colour."""
+    me = ob.data; cell = [PNAMES.index(m.name[2:]) for m in me.materials]
+    for u in list(me.uv_layers): me.uv_layers.remove(u)
+    uv = me.uv_layers.new(name='UVMap'); idx = np.empty(len(me.polygons), 'i4'); me.polygons.foreach_get('material_index', idx); tot = np.empty(len(me.polygons), 'i4'); me.polygons.foreach_get('loop_total', tot)
+    l = np.repeat(np.array(cell)[np.minimum(idx, len(cell) - 1)], tot); uv.data.foreach_set('uv', np.stack([(l + 0.5) / 64, np.full(len(l), 0.5)], 1).astype('f4').ravel())
+    if shade is None: shade = np.ones(len(me.vertices))
+    for a in list(me.color_attributes): me.color_attributes.remove(a)
+    c = me.color_attributes.new('Color', 'BYTE_COLOR', 'POINT'); c.data.foreach_set('color', np.stack([shade] * 3 + [np.ones(len(shade))], 1).astype('f4').ravel()); me.color_attributes.active_color = c
+    me.materials.clear(); me.materials.append(mat('palette', (1, 1, 1), 0.5)); me.polygons.foreach_set('material_index', np.zeros(len(idx), 'i4')); return ob
+def write_palette():
+    import json
+    json.dump({k: [c, r, m] for k, (c, r, m) in PALETTE.items()}, open(ROOT + '/src/render/palette.json', 'w'), indent=0)
+def vertex_ao(ob, others, rays=40, dist=0.35, floor=0.25, bias=0.004):
+    """Ambient occlusion per vertex by casting rays against all given objects."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    V, F, k = [], [], 0
+    for o in others:
+        v = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', v); V.append(v.reshape(-1, 3)); F += [[i + k for i in q.vertices] for q in o.data.polygons]; k += len(o.data.vertices)
+    bv = BVHTree.FromPolygons(np.concatenate(V).tolist(), F); n = len(ob.data.vertices); N = np.empty(n * 3); ob.data.vertices.foreach_get('normal', N); N = N.reshape(-1, 3); P = np.empty(n * 3); ob.data.vertices.foreach_get('co', P); P = P.reshape(-1, 3)
+    i = np.arange(rays) + 0.5; z = np.sqrt(1 - i / rays * 0.97); ph = np.pi * (1 + 5 ** 0.5) * i; L = np.stack([np.cos(ph) * np.sqrt(1 - z * z), np.sin(ph) * np.sqrt(1 - z * z), z], 1); out = np.zeros(n)
+    A = np.where(np.abs(N[:, 2:3]) < 0.9, [[0, 0, 1.0]], [[1.0, 0, 0]]); X = np.cross(A, N); X /= np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9); Y = np.cross(N, X); cast = bv.ray_cast
+    for k in range(n):
+        o = Vector(P[k] + N[k] * bias); s = 0
+        for d in L @ np.stack([X[k], Y[k], N[k]]):
+            h = cast(o, Vector(d), dist)
+            s += 1 if h[0] is None else h[3] / dist * 0.7
+        out[k] = s / rays
+    return floor + (1 - floor) * np.clip(out * 1.1, 0, 1)
+
+def crease(ob, pairs, value=1.0):
+    bm = bmesh.new(); bm.from_mesh(ob.data); bm.verts.ensure_lookup_table(); la = bm.edges.layers.float.get('crease_edge') or bm.edges.layers.float.new('crease_edge'); s = {frozenset(p) for p in pairs}
+    for e in bm.edges:
+        if frozenset((e.verts[0].index, e.verts[1].index)) in s: e[la] = value
+    bm.to_mesh(ob.data); bm.free()
+def cut_half(ob):
+    bm = bmesh.new(); bm.from_mesh(ob.data); bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 0), plane_no=(1, 0, 0), clear_inner=True, dist=1e-5); bm.to_mesh(ob.data); bm.free(); return ob
+def panel(name, grid, m, inner=None, sub=2, cols=(), rows=(), rim=0.012, thick=0.005):
+    """Bodywork panel from a control grid (rows x columns of points on the right side). If the first column lies on the
+    centre line the panel is closed across the middle. Returns [outer skin with folded edge, dark inner skin]."""
+    g = np.array(grid, float); mid = np.abs(g[:, 0, 0]).max() < 1e-6; c0 = 0
+    if mid: g = np.concatenate([g[:, :0:-1] * [-1, 1, 1], g], 1); c0 = len(grid[0]) - 1
+    R, C = g.shape[:2]; f = [(i * C + j, i * C + j + 1, (i + 1) * C + j + 1, (i + 1) * C + j) for i in range(R - 1) for j in range(C - 1)]; pr = []
+    for c in cols:
+        for cc in {c0 + c, c0 - c} if mid else {c}: pr += [(i * C + cc, (i + 1) * C + cc) for i in range(R - 1)]
+    for r in rows: pr += [(r * C + j, r * C + j + 1) for j in range(C - 1)]
+    # orientation: the skin must look away from the bike's middle line
+    a, b, c, d = f[(R // 2 - 0) * (C - 1) - (C - 1) // 4 - 1][:4]; P = g.reshape(-1, 3); n = np.cross(P[c] - P[a], P[d] - P[b]); q = (P[a] + P[c]) / 2; ref = np.array([q[0], q[1] - 0.6, 0.0])
+    if n @ ref < 0: f = [t[::-1] for t in f]
+    out = []
+    o = mesh_obj(name, P, f, [m]); crease(o, pr); modify(o, 'SUBSURF', levels=sub, render_levels=sub, boundary_smooth='PRESERVE_CORNERS')
+    if inner is not None:
+        k = mesh_obj(name + '_i', P, f, [inner]); crease(k, pr); modify(k, 'SUBSURF', levels=1, render_levels=1, boundary_smooth='PRESERVE_CORNERS'); modify(k, 'DISPLACE', strength=-thick, mid_level=0.0); k.data.flip_normals(); out.append(k)
+    if rim: modify(o, 'SOLIDIFY', thickness=rim, offset=-1.0, use_rim_only=True, use_even_offset=False)
+    out.insert(0, o)
+    if mid: [cut_half(q) for q in out]
+    return out
+def weld_mirror(obs, name):
+    o = join(obs, name); d = dup(o, True); o = join([o, d], name); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if abs(v.co.x) < 2e-4], dist=3e-4); bm.to_mesh(o.data); bm.free(); return o
+def helix(a, b, r, wire, turns, seg=10, step=12):
+    a, b = np.asarray(a, float), np.asarray(b, float); x, y, d = frame_of(b - a); t = np.linspace(0, turns, int(turns * step)); L = np.linalg.norm(b - a); p = a + (t / turns * L)[:, None] * d + r * (np.cos(t * 2 * np.pi)[:, None] * x + np.sin(t * 2 * np.pi)[:, None] * y); return sweep(p, wire, seg, 1)
+def bolts(c, d, r, n, size=0.006, h=0.005, seg=6, phase=0.0):
+    x, y, d = frame_of(d); V, F = [], []
+    for i in range(n):
+        t = 2 * np.pi * i / n + phase; q = np.asarray(c, float) + r * (math.cos(t) * x + math.sin(t) * y); v, f = cyl(q, q + d * h, size, seg=seg); F += [tuple(j + len(V) * len(v) for j in k) for k in f]; V.append(v)
+    return np.concatenate(V), F
+def beam(a, b, w, h, up=(0, 1, 0)):
+    return loft([dict(c=a, w=w / 2, t=h / 2, n=8), dict(c=b, w=w / 2, t=h / 2, n=8)], 4, up=up)

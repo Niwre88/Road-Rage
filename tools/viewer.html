@@ -25,6 +25,7 @@ if (what === 'bike') {
   m.update(state, 1e-6, {});
   const n = +get('steps', 90); for (let i = 0; i < n; i++) { if (state.state === 'crash') state.crashT += 1 / 60; m.update(state, 1 / 60, {}); }
   if (get('rideroff', '0') === '1') m.rider.visible = false;
+  if (get('far', '0') === '1') m.setFar(true);
   model = m.root; window.__m = m;
 } else if (what === 'car') {
   const { createCarModel } = await import('/src/render/carModel.js');
