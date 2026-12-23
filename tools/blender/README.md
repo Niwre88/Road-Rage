@@ -7,6 +7,7 @@ Das Spiel braucht Blender nicht: Es lädt nur die fertigen `.glb`-Dateien. Fehlt
 | --- | --- |
 | `rider.py` | `rider.glb`: Fahrer mit Lederkombi, Helm, Skelett, dazu eine einfache Fassung für die Ferne |
 | `bike.py sport`, `naked`, `super` | `bike-*.glb`: Motorräder, Lack als Maske (Farbe kommt aus dem Spiel), alle übrigen Teile über eine gemeinsame Farbtabelle |
+| `car.py` | `cars.glb`: Limousine, Kleinwagen, Pick-up, Transporter, LKW und die Teile fürs Polizeiauto; Lack als Maske, Scheiben im grünen Kanal |
 
 ## Neu bauen
 
@@ -17,6 +18,7 @@ export MODEL_OUT=/tmp/roh        # unkomprimierte Dateien
 MPFB=/pfad/zu/mpfb2 ./venv/bin/python tools/blender/rider.py            # Export
 MPFB=/pfad/zu/mpfb2 ./venv/bin/python tools/blender/rider.py preview    # nur ein Vorschaubild
 ./venv/bin/python tools/blender/bike.py sport
+./venv/bin/python tools/blender/car.py                   # etwa 2 Minuten; Vorschau: car.py preview van
 node tools/blender/pack.mjs /tmp/roh      # verkleinert auf etwa ein Drittel und legt alles nach public/models
 ```
 

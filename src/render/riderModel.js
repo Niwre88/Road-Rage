@@ -12,20 +12,20 @@ function boneInverse(name) {
 }
 
 // Turns the mask texture of a model into real colours.
-export function maskMaterial(src, { main, contrast, dark = 0x17181b, roughness = 0.5, darkRoughness = roughness, clearcoat = 0, metalness = 0, quality = 'high' }) {
+export function maskMaterial(src, { main, contrast, dark = 0x17181b, roughness = 0.5, darkRoughness = roughness, contrastRoughness = roughness, clearcoat = 0, metalness = 0, quality = 'high' }) {
   const hi = quality !== 'low';
   const m = clearcoat && hi ? new THREE.MeshPhysicalMaterial({ clearcoat, clearcoatRoughness: 0.06 }) : new THREE.MeshStandardMaterial();
   m.map = src.map;
   if (hi && src.normalMap) m.normalMap = src.normalMap;
   m.roughness = roughness; m.metalness = metalness;
-  const u = { uMain: { value: new THREE.Color(main) }, uCon: { value: new THREE.Color(contrast) }, uDark: { value: new THREE.Color(dark) }, uDarkR: { value: darkRoughness } };
+  const u = { uMain: { value: new THREE.Color(main) }, uCon: { value: new THREE.Color(contrast) }, uDark: { value: new THREE.Color(dark) }, uDarkR: { value: darkRoughness }, uConR: { value: contrastRoughness } };
   m.userData.colors = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uMain, uCon, uDark; uniform float uDarkR; float maskDark;')
-      .replace('#include <map_fragment>', 'vec3 mk = texture2D(map, vMapUv).rgb; maskDark = clamp(1.0 - mk.r - mk.g, 0.0, 1.0); diffuseColor.rgb = (mk.r * uMain + mk.g * uCon + maskDark * uDark) * mk.b;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, uDarkR, maskDark);');
+      .replace('#include <common>', '#include <common>\nuniform vec3 uMain, uCon, uDark; uniform float uDarkR, uConR; float maskDark, maskCon;')
+      .replace('#include <map_fragment>', 'vec3 mk = texture2D(map, vMapUv).rgb; maskCon = mk.g; maskDark = clamp(1.0 - mk.r - mk.g, 0.0, 1.0); diffuseColor.rgb = (mk.r * uMain + mk.g * uCon + maskDark * uDark) * mk.b;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(roughness, uDarkR, maskDark), uConR, maskCon);');
   };
   m.customProgramCacheKey = () => 'mask';
   m.vertexColors = false;

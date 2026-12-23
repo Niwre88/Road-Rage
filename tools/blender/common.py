@@ -328,3 +328,30 @@ def bolts(c, d, r, n, size=0.006, h=0.005, seg=6, phase=0.0):
     return np.concatenate(V), F
 def beam(a, b, w, h, up=(0, 1, 0)):
     return loft([dict(c=a, w=w / 2, t=h / 2, n=8), dict(c=b, w=w / 2, t=h / 2, n=8)], 4, up=up)
+
+def lay_on(targets, grid, d, off, flip=False):
+    """Puts a grid of points onto the target objects, looking along d. Returns verts, faces."""
+    from mathutils.bvhtree import BVHTree
+    V, F, k = [], [], 0
+    for o in targets: V.append(verts_of(o)); F += [[i + k for i in q.vertices] for q in o.data.polygons]; k += len(o.data.vertices)
+    bv = BVHTree.FromPolygons(np.concatenate(V).tolist(), F); d = np.array(d, float); d /= np.linalg.norm(d); out = []
+    for row in grid:
+        for q in row:
+            h = bv.ray_cast(np.array(q, float).tolist(), d.tolist())
+            if h[0] is None: h = bv.find_nearest(np.array(out[-1] if out else q, float).tolist())
+            out.append(np.array(h[0]) - d * off)
+    R, C = len(grid), len(grid[0]); f = [(i * C + j, i * C + j + 1, (i + 1) * C + j + 1, (i + 1) * C + j) for i in range(R - 1) for j in range(C - 1)]
+    a, b, c = (out[i] for i in f[len(f) // 2][:3])
+    if np.cross(b - a, c - a) @ d > 0: f = [q[::-1] for q in f]
+    return np.array(out), f
+def poly_sdf(px, py, pts):
+    """Signed distance to a polygon (negative inside)."""
+    P = np.array(pts, float); d = np.full(px.shape, 1e9); s = np.ones(px.shape)
+    for i in range(len(P)):
+        a, b = P[i], P[i - 1]; e = b - a; wx, wy = px - a[0], py - a[1]; t = np.clip((wx * e[0] + wy * e[1]) / (e @ e), 0, 1); d = np.minimum(d, np.hypot(wx - e[0] * t, wy - e[1] * t))
+        c1, c2, c3 = py >= a[1], py < b[1], e[0] * wy > e[1] * wx; s = np.where((c1 & c2 & c3) | (~c1 & ~c2 & ~c3), -s, s)
+    return d * s
+def boolean(ob, cutter, op='DIFFERENCE', remove=True):
+    modify(ob, 'BOOLEAN', object=cutter, operation=op, solver='EXACT')
+    if remove: bpy.data.objects.remove(cutter)
+    return ob

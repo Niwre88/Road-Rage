@@ -27,6 +27,23 @@ describe('Blender-Modelle', () => {
       for (const n of ['radVorn', 'radVornFern', 'radHinten', 'radHintenFern']) expect(json.accessors[mesh(n).primitives[0].attributes.POSITION].max[1], n).toBeCloseTo(0.31, 2);
     });
   }
+  it('Fahrzeuge: jede Art hat alle Teile und die richtige Größe für den Verkehr', () => {
+    const { json } = read('cars');
+    const mesh = (n) => json.meshes[json.nodes.find((o) => o.name === n)?.mesh];   // wie assets.js: über den Knotennamen (gleiche Netze sind zusammengelegt)
+    const box = (n) => json.accessors[mesh(n).primitives[0].attributes.POSITION];
+    const size = { car: [4.4, 1.85], hatch: [3.9, 1.75], pickup: [5.4, 2.0], van: [5.2, 2.0], truck: [9.5, 2.5] };   // wie in traffic.js
+    for (const [kind, [len, width]] of Object.entries(size)) {
+      for (const n of ['lack', 'teile', 'rad', 'lackFern', 'teileFern', 'licht', 'rueck']) {
+        expect(mesh(`${kind}_${n}`), `${kind}_${n}`).toBeTruthy();
+        expect(mesh(`${kind}_${n}`).primitives, `${kind}_${n}`).toHaveLength(1);
+      }
+      const front = Math.min(...['lack', 'teile'].map((n) => box(`${kind}_${n}`).min[2])), back = Math.max(...['lack', 'teile'].map((n) => box(`${kind}_${n}`).max[2]));
+      expect(Math.abs(back - front - len), kind + ' Länge').toBeLessThan(0.2);
+      expect(Math.abs(box(`${kind}_lack`).max[0] * 2 - width), kind + ' Breite').toBeLessThan(0.45);   // Spiegel gehören zum Lack
+      expect(front, kind + ' Front zeigt nach -z').toBeLessThan(-len / 2 + 0.1);
+    }
+    for (const n of ['police_teile', 'police_blauA', 'police_blauB']) expect(mesh(n), n).toBeTruthy();
+  });
   it('die Farbtabelle passt in die Textur', () => { expect(Object.keys(PALETTE).length).toBeLessThanOrEqual(64); });
   it('bleibt klein genug fürs Handy', () => {
     const all = readdirSync(new URL('../public/models/', import.meta.url)).filter((f) => f.endsWith('.glb'));

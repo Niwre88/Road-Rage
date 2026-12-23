@@ -29,7 +29,7 @@ if (what === 'bike') {
   model = m.root; window.__m = m;
 } else if (what === 'car') {
   const { createCarModel } = await import('/src/render/carModel.js');
-  model = createCarModel(get('kind', 'car'), +get('color', 0x2255aa)); model.userData.update?.(0.016, 0, false);
+  model = createCarModel(get('kind', 'car'), +get('color', 0x2255aa)); model.userData.update?.(0.016, 0, false, get('far', '0') === '1');
 }
 sc.add(model);
 model.traverse((o) => { if (o.isMesh) o.castShadow = true; });

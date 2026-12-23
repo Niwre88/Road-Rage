@@ -4,7 +4,7 @@ import { NoColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-const FILES = ['rider', 'bike-sport', 'bike-naked', 'bike-super'];
+const FILES = ['rider', 'bike-sport', 'bike-naked', 'bike-super', 'cars'];
 // textures that hold masks instead of colours
 const MASKS = new Set(['rider', 'helmet', 'lack']);
 const store = new Map();
@@ -24,7 +24,7 @@ export function loadModels(renderer = null, base = './models/') {
         o.geometry.userData.shared = true;
         for (const m of [].concat(o.material)) {
           m.userData.shared = true;
-          if (MASKS.has(m.name) && m.map) m.map.colorSpace = NoColorSpace;
+          if ((MASKS.has(m.name) || m.name.endsWith('_lack')) && m.map) m.map.colorSpace = NoColorSpace;
           for (const k in m) if (m[k] && m[k].isTexture) { m[k].userData.shared = true; m[k].anisotropy = 4; if (renderer) renderer.initTexture(m[k]); }
         }
         parts[o.name] = o;

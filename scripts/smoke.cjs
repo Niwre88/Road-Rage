@@ -21,7 +21,8 @@ async function run(name, ctxOpts, steps) {
 
 (async () => {
   let fails = 0;
-  fails += await run('desktop', { viewport: { width: 1280, height: 720 } }, async (page, shot) => {
+  const jobs = [];   // the three devices run at the same time
+  jobs.push(run('desktop', { viewport: { width: 1280, height: 720 } }, async (page, shot) => {
     await page.waitForTimeout(1500);
     await shot('1-title');
     await page.click('[data-action=race]');
@@ -50,8 +51,8 @@ async function run(name, ctxOpts, steps) {
     await shot('7-garage');
     const prog = await page.evaluate(() => localStorage.getItem('road-rage-save'));
     console.log('save:', prog && prog.slice(0, 160));
-  });
-  fails += await run('iphone', { ...devices['iPhone 13 landscape'] }, async (page, shot) => {
+  }));
+  jobs.push(run('iphone', { ...devices['iPhone 13 landscape'] }, async (page, shot) => {
     await page.waitForTimeout(1500);
     await shot('1-title');
     await page.tap('[data-action=race]');
@@ -62,14 +63,15 @@ async function run(name, ctxOpts, steps) {
     if (!visible) fails++;
     await page.waitForTimeout(4000);
     await shot('2-race');
-  });
-  fails += await run('desktop-notouch', { viewport: { width: 1024, height: 640 } }, async (page) => {
+  }));
+  jobs.push(run('desktop-notouch', { viewport: { width: 1024, height: 640 } }, async (page) => {
     await page.click('[data-action=race]');
     await page.click('[data-action=pick][data-arg=canyon]');
     await page.waitForFunction(() => window.__game && window.__game.race && window.__game.race.countdown <= 0, null, { timeout: 120000 });
     const visible = await page.isVisible('.touch-ui.active');
     console.log('touch controls hidden on desktop:', !visible);
     if (visible) fails++;
-  });
+  }));
+  for (const n of await Promise.all(jobs)) fails += n;
   process.exit(fails ? 1 : 0);
 })();

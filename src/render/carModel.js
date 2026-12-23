@@ -4,6 +4,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { loft, lathe } from './loft.js';
 
+import { getModel } from './assets.js';
+import { maskMaterial } from './riderModel.js';
+import { paletteMaterial } from './palette.js';
+
 function strip(g) {
   const n = g.index ? g.toNonIndexed() : g;
   for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
@@ -287,7 +291,56 @@ export function updateCarFx(time) {
 
 export function carMaterials() { return materials(); }
 
+// ---------- vehicles modelled in Blender (tools/blender/car.py) ----------
+const WHEELS = {   // axle positions, track, radius
+  car: { z: [-1.36, 1.3], x: 0.7975, r: 0.325 }, hatch: { z: [-1.2, 1.22], x: 0.7475, r: 0.31 }, pickup: { z: [-1.72, 1.6], x: 0.8725, r: 0.4 },
+  van: { z: [-1.75, 1.5], x: 0.8725, r: 0.35 }, truck: { z: [-3.55, 2.2, 3.35], x: 1.055, r: 0.5 },
+};
+const paints = new Map();
+function carPaint(src, color) {
+  const key = src.uuid + color;
+  if (!paints.has(key)) {
+    // green channel of the mask = windows: dark, very smooth glass
+    const m = maskMaterial(src, { main: color, contrast: 0x0b1016, dark: 0x121315, roughness: 0.3, darkRoughness: 0.6, contrastRoughness: 0.03, clearcoat: 1, metalness: 0.25 });
+    m.userData.shared = true;
+    paints.set(key, m);
+  }
+  return paints.get(key);
+}
+function blenderCar(kind, color) {
+  const model = getModel('cars'), base = kind === 'police' ? 'car' : kind;
+  if (!model || !model.parts[base + '_lack']) return null;
+  const P = (n) => model.parts[base + '_' + n], M = materials(), W = WHEELS[base], root = new THREE.Group();
+  const add = (geo, mat, list, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; root.add(m); if (list) list.push(m); return m; };
+  const near = [], far = [], paint = carPaint(P('lack').material, kind === 'police' ? 0xf2f3f4 : color), plain = paletteMaterial();
+  add(P('lack').geometry, paint, near); add(P('teile').geometry, plain, near);
+  add(P('lackFern').geometry, paint, far); add(P('teileFern').geometry, plain, far);
+  const head = add(P('licht').geometry, M.glow, null, false), tail = add(P('rueck').geometry, M.tail, null, false);
+  const wheels = [];
+  for (const z of W.z) for (const sx of [-1, 1]) {
+    const m = add(P('rad').geometry, plain, near);
+    m.position.set(sx * W.x, W.r, z); m.scale.x = sx;
+    wheels.push(m);
+  }
+  if (kind === 'police') {
+    add(model.parts.police_teile.geometry, plain);
+    add(model.parts.police_blauA.geometry, M.barA, null, false); add(model.parts.police_blauB.geometry, M.barB, null, false);
+  }
+  let roll = 0, isFar = null;
+  root.userData.lights = { head, tail };
+  root.userData.update = (dt, speed, braking, distant = false) => {
+    if (distant !== isFar) { isFar = distant; for (const m of near) m.visible = !distant; for (const m of far) m.visible = distant; }
+    roll -= (speed * dt) / W.r;
+    if (!distant) for (const m of wheels) m.rotation.x = roll;
+    tail.material = braking ? M.brake : M.tail;
+  };
+  root.userData.update(0, 0, false);
+  return root;
+}
+
 export function createCarModel(kind, color) {
+  const made = blenderCar(kind, color);
+  if (made) return made;
   const g = build(kind, color);
   const M = materials();
   const root = new THREE.Group();
