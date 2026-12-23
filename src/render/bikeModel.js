@@ -5,6 +5,9 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CRASH_TIME } from '../game/combat.js';
 import { loft, lathe } from './loft.js';
 
+import { getModel } from './assets.js';
+import { createRiderModel } from './riderModel.js';
+
 const WHEEL_R = 0.31;
 const FRONT_Z = -0.7, REAR_Z = 0.72;
 
@@ -335,7 +338,7 @@ function bibMaterial(number) {
   ctx.fillStyle = '#f4f4f0';
   ctx.beginPath(); ctx.roundRect(4, 4, 120, 88, 14); ctx.fill();
   ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.fillStyle = '#141414'; ctx.font = 'bold 66px Inter, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#141414'; ctx.font = `bold ${String(number).length > 3 ? 26 : 66}px Inter, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(String(number), 64, 52);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -459,9 +462,9 @@ function ik2(S, T, pole, a, b, outQ) {
 // ---------- rider ----------
 const HIP = [0, 1.0, 0.25], NECK = [0, 1.36, -0.27], SHOULDER = [0.2, 1.3, -0.18];
 // bone lengths (m) and the contact points on the bike the IK reaches for
-const LEG = { thigh: 0.46, shin: 0.45 }, ARM = { upper: 0.3, fore: 0.32 };
+const LEG = { thigh: 0.46, shin: 0.45 }, ARM = { upper: 0.28, fore: 0.35 };
 const WRIST_COCK = 1.5;
-const GRIP = [0.3, 0.945, -0.445], PEG = [0.19, 0.585, 0.255];
+const GRIP = [0.3, 0.945, -0.445], PEG = [0.185, 0.615, 0.285];
 function riderGeometries(jacket, helmet, isCop, bikeColor = 0xd8342c, design = 0) {
   const jc = new THREE.Color(jacket);
   const dark = jc.clone().multiplyScalar(0.35);
@@ -690,32 +693,32 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   // rider rig: rider (ground origin) > pelvis (hip pivot) > legs, chest > head, shoulders > elbows > hands
-  const rg = riderGeometries(riderColor, helmetColor, isCop, color, number % 4);
+  const rg = getModel('rider') ? null : riderGeometries(riderColor, helmetColor, isCop, color, number % 4);   // the generated rider is only the fallback
   const rider = new THREE.Group();
   const pelvis = new THREE.Group();
   pelvis.position.set(...HIP);
   rider.add(pelvis);
-  pelvis.add(new THREE.Mesh(rg.hips, M.rider));
+  if (rg) pelvis.add(new THREE.Mesh(rg.hips, M.rider));
   const legs = {}, knees = {}, ankles = {};
   for (const sx of [-1, 1]) {
     const lg = new THREE.Group();
     lg.position.set(sx * 0.13, 0, -0.01);
-    lg.add(new THREE.Mesh(rg.legs[sx].thigh, M.rider));
+    if (rg) lg.add(new THREE.Mesh(rg.legs[sx].thigh, M.rider));
     const kn = new THREE.Group();
     kn.position.set(0, -LEG.thigh, 0);
-    kn.add(new THREE.Mesh(rg.legs[sx].shin, M.rider));
+    if (rg) kn.add(new THREE.Mesh(rg.legs[sx].shin, M.rider));
     const an = new THREE.Group();
     an.position.set(0, -LEG.shin, 0);
-    an.add(new THREE.Mesh(rg.legs[sx].foot, M.rider));
+    if (rg) an.add(new THREE.Mesh(rg.legs[sx].foot, M.rider));
     kn.add(an); lg.add(kn);
     pelvis.add(lg);
     legs[sx] = lg; knees[sx] = kn; ankles[sx] = an;
   }
   const chest = new THREE.Group();
   pelvis.add(chest);
-  chest.add(new THREE.Mesh(rg.body, M.rider));
+  if (rg) chest.add(new THREE.Mesh(rg.body, M.rider));
   // race number bib on the lower back, below the aero hump
-  if (!isCop && number && quality !== 'low') {
+  if (rg && !isCop && number && quality !== 'low') {
     const bib = new THREE.Mesh(BIB_GEO, bibMaterial(number));
     bib.position.set(0, 0.222, -0.064);
     bib.rotation.x = -0.904;
@@ -723,19 +726,17 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
   const head = new THREE.Group();
   head.position.set(NECK[0] - HIP[0], NECK[1] - HIP[1], NECK[2] - HIP[2]);
-  head.add(new THREE.Mesh(rg.head, M.helmet), new THREE.Mesh(rg.visor, M.visor));
+  if (rg) head.add(new THREE.Mesh(rg.head, M.helmet), new THREE.Mesh(rg.visor, M.visor));
   head.scale.setScalar(0.92);   // a real helmet is about 27 x 32 cm
   chest.add(head);
   const arms = {};
   for (const side of [-1, 1]) {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * SHOULDER[0] - HIP[0], SHOULDER[1] - HIP[1], SHOULDER[2] - HIP[2]);
-    const upper = new THREE.Mesh(rg.upper, M.rider);
     const elbow = new THREE.Group();
     elbow.position.set(0, -ARM.upper, 0);
-    const fore = new THREE.Mesh(rg.fore, M.rider);
-    elbow.add(fore);
-    shoulder.add(upper, elbow);
+    if (rg) { elbow.add(new THREE.Mesh(rg.fore, M.rider)); shoulder.add(new THREE.Mesh(rg.upper, M.rider)); }
+    shoulder.add(elbow);
     chest.add(shoulder);
     const hand = new THREE.Group();
     hand.position.set(0, -ARM.fore, 0);
@@ -743,6 +744,8 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
     arms[side] = { shoulder, elbow, hand };
   }
   lean.add(rider);
+  const rig = { pelvis, chest, head, legs, knees, ankles, arms };
+  const riderModel = rg ? null : createRiderModel({ rider, rig, riderColor, helmetColor, accent, quality, isCop, visorMaterial: M.visor, bibMaterial: isCop ? bibMaterial('POLIZEI') : number ? bibMaterial(number) : null });
 
   // weapons (one per hand, shown when needed)
   const wg = weaponGeometries();
@@ -777,7 +780,9 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   const MAX_LEAN = 0.75;
   const ease = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
   const chestQ = new THREE.Quaternion(), boneQ = new THREE.Quaternion(), invQ = new THREE.Quaternion(), kneeQ = new THREE.Quaternion(), tmpQ = new THREE.Quaternion();
-  const footQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12);
+  // ball of the foot on the peg, heel up; flat on the ground at a standstill
+  const footRide = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.45);
+  const footFlat = new THREE.Quaternion(), footQ = new THREE.Quaternion();
   const AX = new THREE.Vector3(1, 0, 0);
   const shoulderR = new THREE.Vector3(), hipR = new THREE.Vector3(), target = new THREE.Vector3(), pole = new THREE.Vector3();
   const wind = new THREE.Vector3(), hit = new THREE.Vector3(), lift = new THREE.Vector3(), stamp = new THREE.Vector3(), tmpV = new THREE.Vector3(), grip = new THREE.Vector3();
@@ -1030,6 +1035,7 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
         knees[side].rotation.set(-bendL, 0, 0);
         // foot stays level with the bike (toe slightly down), whatever the knee does
         kneeQ.copy(boneQ).multiply(tmpQ.setFromAxisAngle(AX, -bendL));
+        footQ.copy(footRide).slerp(footFlat, side === -1 ? fd : 0);
         ankles[side].quaternion.copy(kneeQ.invert()).multiply(footQ);
       }
     }
@@ -1068,12 +1074,13 @@ export function createBikeModel({ color, accent = 0xffffff, riderColor, helmetCo
   }
 
   function dispose() {
-    rg.body.dispose(); rg.hips.dispose(); rg.head.dispose(); rg.visor.dispose(); for (const s of [-1, 1]) for (const k of ['thigh', 'shin', 'foot']) rg.legs[s][k].dispose();
+    if (riderModel) riderModel.dispose();
+    if (rg) { rg.body.dispose(); rg.hips.dispose(); rg.head.dispose(); rg.visor.dispose(); for (const s of [-1, 1]) for (const k of ['thigh', 'shin', 'foot']) rg.legs[s][k].dispose(); }
     for (const s of [-1, 1]) arms[s].shoulder.traverse((o) => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });
     paint.dispose();
     if (blurMat) blurMat.dispose();
     flame.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
     if (copLights) copLights.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
   }
-  return { root, update, dispose, rider, bike, kind, headPos: naked ? [0, 0.9, -0.86] : [0, 0.79, -1.07] };
+  return { root, update, dispose, rider, bike, kind, rig, setFar(v) { if (riderModel) riderModel.setFar(v); }, headPos: naked ? [0, 0.9, -0.86] : [0, 0.79, -1.07] };
 }

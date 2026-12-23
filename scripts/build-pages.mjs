@@ -12,7 +12,7 @@ const docs = join(root, 'docs');
 execSync('npx vite build', { cwd: root, stdio: 'inherit' });
 
 // remove the previous build (everything that vite produces at the top level)
-for (const name of ['index.html', 'assets', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'sw.js', '.nojekyll']) {
+for (const name of ['index.html', 'assets', 'models', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'sw.js', '.nojekyll']) {
   rmSync(join(docs, name), { recursive: true, force: true });
 }
 for (const name of readdirSync(dist)) cpSync(join(dist, name), join(docs, name), { recursive: true });

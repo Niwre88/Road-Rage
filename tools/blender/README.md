@@ -1,0 +1,26 @@
+# 3D-Modelle aus Blender
+
+Die Modelle in `public/models/` werden mit Python-Skripten in Blender gebaut (keine Handarbeit in der Oberfläche).
+Das Spiel braucht Blender nicht: Es lädt nur die fertigen `.glb`-Dateien. Fehlt eine Datei, nimmt es das alte, im Code erzeugte Modell.
+
+| Skript | Ergebnis |
+| --- | --- |
+| `rider.py` | `rider.glb`: Fahrer mit Lederkombi, Helm, Skelett, dazu eine einfache Fassung für die Ferne |
+
+## Neu bauen
+
+```
+python3.13 -m venv venv && ./venv/bin/pip install bpy numpy
+git clone --depth 1 https://github.com/makehumancommunity/mpfb2
+MPFB=/pfad/zu/mpfb2 ./venv/bin/python tools/blender/rider.py            # Export
+MPFB=/pfad/zu/mpfb2 ./venv/bin/python tools/blender/rider.py preview    # nur ein Vorschaubild
+```
+
+- `MODEL_OUT`: Zielordner (Standard `public/models`), `MODEL_WORK`: Ordner für Zwischenbilder
+- `glbinfo.py datei.glb` zeigt Dreiecke, Bilder und Fehler im Skelett
+- Vorschau im Spiel-Licht: `npm run dev`, dann `/tools/viewer.html?what=bike&view=q`
+
+## Herkunft
+
+Die Körperform des Fahrers stammt aus dem MakeHuman-Projekt (Grundkörper, Formen und Knochengewichte sind CC0 1.0, also frei).
+Kombi, Helm, Stiefel, Handschuhe, Haltung und Texturen sind eigene Arbeit. Es gibt keine echten Marken.

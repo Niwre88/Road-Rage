@@ -220,6 +220,7 @@ export function createRenderer(canvas, device) {
     return best === null ? null : best - (r.yaw || 0);
   }
 
+  const FAR_LOD = (quality === 'high' ? 26 : 16) ** 2;   // beyond this distance riders use the simple model
   const projV = new THREE.Vector3();
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpV = new THREE.Vector3();
   function sync(race, dt, view = 'chase', focus = null) {
@@ -236,6 +237,7 @@ export function createRenderer(canvas, device) {
       if (!visible) continue;
       placeOnTrack(b.root, track, r.s, r.x, r.state === 'crash' ? 0 : r.yaw, r.air);
       b.update(r, dt, { cockpit: cockpit && r.isPlayer, look: lookAt(r, race) });
+      b.setFar(r !== p && b.root.position.distanceToSquared(camera.position) > FAR_LOD);
     }
     // police (dynamic)
     const seenCops = new Set();
@@ -246,6 +248,7 @@ export function createRenderer(canvas, device) {
       placeOnTrack(b.root, track, c.s, c.x, c.state === 'crash' ? 0 : c.yaw, c.air);
       b.root.visible = !blinkOff(c);
       b.update(c, dt, { look: lookAt(c, race) });
+      b.setFar(b.root.position.distanceToSquared(camera.position) > FAR_LOD);
     }
     for (const [c, b] of world.cops) if (!seenCops.has(c)) { scene.remove(b.root); b.dispose(); world.cops.delete(c); }
     // cars
@@ -531,6 +534,7 @@ export function createRenderer(canvas, device) {
         const mats = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => {
           const c = m.clone();
           c.userData = {};
+          c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey;   // keeps the mask colours
           c.transparent = true; c.opacity = 0.32; c.depthWrite = false;
           if (c.emissive) { c.emissive.set(0x3a8cff); c.emissiveIntensity = 0.6; }
           return c;

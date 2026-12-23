@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><title>Modell-Vorschau</title>
+<style>body{margin:0;background:#777}canvas{display:block}</style>
+<script type="module">
+// Entwicklungsseite: zeigt ein Modell des Spiels im Studiolicht.
+// /tools/viewer.html?what=bike&kind=sport&view=side&old=1
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) ?? d;
+const R = new THREE.WebGLRenderer({ antialias: true });
+R.setSize(innerWidth, innerHeight); R.toneMapping = THREE.ACESFilmicToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.append(R.domElement);
+const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8b9096);
+sc.environment = new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(), 0.04).texture; sc.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight(0xfff1dd, 3); sun.position.set(4, 6, -3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); sc.add(sun);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6b6e73, roughness: 0.9 })); floor.receiveShadow = true; sc.add(floor);
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 200);
+const what = get('what', 'bike'), size = +get('size', what === 'bike' ? 1 : 2.4);
+if (get('old', '0') !== '1') { const a = await import('/src/render/assets.js'); await a.loadModels(R, '/models/'); }
+let model;
+const state = { speed: +get('speed', 30), lean: +get('lean', 0), wobble: 0, punchT: +get('punch', 0), punchSide: +get('side', 1), kickT: +get('kick', 0), kickSide: +get('side', 1), state: get('state', 'ride'), hitFlash: 0, weapon: get('weapon', null), crashT: 0, crashSpeed: 10, crashSide: 1, x: 0 };
+if (what === 'bike') {
+  const { createBikeModel } = await import('/src/render/bikeModel.js');
+  const m = createBikeModel({ color: +get('color', 0xd8342c), accent: +get('accent', 0xffffff), riderColor: +get('rider', 0xd8342c), helmetColor: +get('helmet', 0xf2f2f2), quality: get('q', 'high'), number: +get('number', 7), kind: get('kind', 'sport'), isCop: get('cop', '0') === '1' });
+  m.update(state, 1e-6, {});
+  const n = +get('steps', 90); for (let i = 0; i < n; i++) { if (state.state === 'crash') state.crashT += 1 / 60; m.update(state, 1 / 60, {}); }
+  if (get('rideroff', '0') === '1') m.rider.visible = false;
+  model = m.root; window.__m = m;
+} else if (what === 'car') {
+  const { createCarModel } = await import('/src/render/carModel.js');
+  model = createCarModel(get('kind', 'car'), +get('color', 0x2255aa)); model.userData.update?.(0.016, 0, false);
+}
+sc.add(model);
+model.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+const V = { side: [3.6, 0.95, 0], left: [-3.6, 0.95, 0], front: [0.9, 1.1, -3.6], back: [0, 1.9, 4.6], q: [2.7, 1.3, -2.6], ql: [-2.7, 1.3, 2.6], top: [0.6, 5, 0.01], face: [0.9, 1.6, -1.7], hand: [1.2, 1.35, -1.0], game: [0, 1.95, 5.2] };
+const v = V[get('view', 'q')];
+cam.position.set(v[0] * size, v[1] * (size > 1 ? size * 0.8 : 1), v[2] * size);
+cam.lookAt(0, get('view') === 'face' || get('view') === 'hand' ? 1.2 : 0.72 * Math.sqrt(size), get('view') === 'face' || get('view') === 'hand' ? -0.3 : 0);
+let tris = 0; model.traverse((o) => { if (o.isMesh && o.visible) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); });
+R.render(sc, cam);
+window.__tris = Math.round(tris); window.__calls = R.info.render.calls; window.__done = true;
+</script>

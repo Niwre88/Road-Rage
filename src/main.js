@@ -4,6 +4,7 @@ import { TRACKS, bikeById, trackById } from './core/data.js';
 import { Race } from './game/race.js';
 import { aiInput, makeBrain } from './game/ai.js';
 import { loadSave, writeSave, newSave, applyResult, buyBike, repairBike, buyTune, setPaint, recordTime, rememberRace, nemesisOf, bestKey } from './game/progress.js';
+import { loadModels } from './render/assets.js';
 import { createRenderer } from './render/renderer.js';
 import { createInput } from './input/input.js';
 import { createPadNav } from './input/padnav.js';
@@ -571,8 +572,8 @@ window.addEventListener('beforeinstallprompt', (e) => {
 window.addEventListener('appinstalled', () => { installPrompt = null; });
 if ('serviceWorker' in navigator && import.meta.env.PROD && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then((reg) => {
-      const files = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(location.origin) && /\/assets\//.test(u));
+    navigator.serviceWorker.register('./sw.js').then(() => Promise.all([navigator.serviceWorker.ready, loadModels()])).then(([reg]) => {
+      const files = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(location.origin) && /\/(assets|models)\//.test(u));
       if (reg.active) reg.active.postMessage({ cache: files });
     }).catch(() => {});
   });
@@ -947,7 +948,9 @@ const boot = document.getElementById('boot');
 const bootBar = boot.querySelector('.boot-bar i');
 bootBar.classList.add('det');
 if (onlineState.code) showOnline(); else showTitle();   // invitation links: ?room=CODE
-startDemo((p) => { bootBar.style.width = Math.round(p * 100) + '%'; }).finally(() => {
+// models first (a slow connection must not block the game: after 12 s the generated models are used)
+Promise.race([loadModels(gfx.renderer), new Promise((ok) => setTimeout(ok, 12000))])
+  .then(() => mode === 'menu' ? startDemo((p) => { bootBar.style.width = Math.round(p * 100) + '%'; }) : null).finally(() => {
   boot.classList.add('done');
   setTimeout(() => boot.remove(), 600);
 });
